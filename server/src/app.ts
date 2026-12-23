@@ -43,7 +43,7 @@ export async function buildApp(config: AppConfig, opts: { db?: DB } = {}): Promi
   const db = opts.db ?? openDatabase(config.dbFile);
   const app = Fastify({
     logger:
-      config.env === 'test'
+      config.env === 'test' || config.logRequests === false
         ? false
         : { level: config.env === 'production' ? 'info' : 'debug', redact: ['req.headers.cookie', 'req.headers.authorization'] },
     trustProxy:
@@ -149,6 +149,7 @@ export async function buildApp(config: AppConfig, opts: { db?: DB } = {}): Promi
       return sendError(reply, new AppError(status, (err as FastifyError).code ?? 'BAD_REQUEST', message, { reason: err.message }));
     }
     req.log.error(err);
+    if (config.logRequests === false) console.error(err);
     systemLog(db, 'error', 'server', err.message, {
       stack: err.stack,
       method: req.method,

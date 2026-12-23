@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "onsite-app",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "npx vite build && node cloudflare/prepare-web.mjs && node cloudflare/prepare-router.mjs" },
+  "alias": {
+    "better-sqlite3": "./cloudflare/sqlite.ts",
+    "web-push": "./cloudflare/web-push.ts",
+    "find-my-way": "./dist/find-my-way/index.js",
+    "node:perf_hooks": "./cloudflare/perf-hooks.ts"
+  },
+  "assets": {
+    "directory": "dist/web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/healthz", "/manifest.webmanifest"]
+  },
+  "durable_objects": { "bindings": [{ "name": "ONSITE", "class_name": "OnSite" }] },
+  // new_sqlite_classes is what makes it free. Never delete or rename this entry: it holds the data.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OnSite"] }],
+  "vars": { "NODE_ENV": "production", "APP_NAME": "OnSite", "NODE_DEBUG": "none" },
+  "observability": { "enabled": true }
+}

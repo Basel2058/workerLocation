@@ -24,6 +24,10 @@ export interface AppConfig {
   runJobs: boolean;
   /** VAPID subject for web push (mailto: or https: URL). */
   pushSubject: string;
+  /** Set on hosts without a database file (Cloudflare): the database size. The backup is then an SQL dump. */
+  databaseBytes?: () => number;
+  /** Log every request (default true). */
+  logRequests?: boolean;
 }
 
 function parseTrustProxy(value: string | undefined): boolean | number | string {

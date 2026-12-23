@@ -89,6 +89,24 @@ Without the demo, the first start creates the owner account and prints its one-t
 
 ## Deploy
 
+### Free, no card: Cloudflare (recommended)
+
+The app and its database run inside Cloudflare (a Durable Object with SQLite); there is no server to look after.
+On the free plan, going over a limit gives errors until the daily reset (00:00 UTC), never a bill.
+
+1. Cloudflare dashboard → **Workers & Pages → Create → Import a repository** → this repository, branch
+   `cloudflare-hosting`. Build command: empty. Deploy command: `npx wrangler deploy`.
+2. In the Worker's **Settings → Variables and Secrets**, add the **secret** `BOOTSTRAP_DEV_PASSWORD` (8+ characters).
+   Until then the app answers "Setup". Sign in as `developer` with that password.
+
+Every push to that branch publishes the new version; the data stays. **Never delete the Worker: that deletes the data.**
+
+- **Backups:** the owner console's *Download backup* gives an `.sql` file. `sqlite3 onsite.db < onsite-backup.sql`
+  turns it into the database file used by the other setups below, so you can move at any time. The "Daily backup" job
+  says *Skipped* here: there is no disk to put it on. Download a backup regularly.
+- **Try it on your computer:** put `BOOTSTRAP_DEV_PASSWORD=...` in `.dev.vars`, then `npx wrangler dev`.
+- The Cloudflare parts are in `cloudflare/` and `wrangler.jsonc`; the server code is the same for every host.
+
 ### Free: Oracle Cloud "Always Free" server + free DuckDNS address
 
 Costs nothing, runs 24/7 and keeps its data. Oracle's free ARM server is far stronger than this app needs.

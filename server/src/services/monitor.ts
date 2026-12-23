@@ -132,7 +132,9 @@ export function getDevOverview(ctx: Ctx): DevOverview {
       .all() as Parameters<typeof toSecurityEvent>[0][]
   ).map(toSecurityEvent);
 
-  const dbBytes = config.dbFile === ':memory:' ? 0 : fileSize(config.dbFile) + fileSize(`${config.dbFile}-wal`);
+  const dbBytes = config.databaseBytes
+    ? config.databaseBytes()
+    : config.dbFile === ':memory:' ? 0 : fileSize(config.dbFile) + fileSize(`${config.dbFile}-wal`);
 
   return {
     status: checks.every((c) => c.ok) ? 'ok' : 'degraded',

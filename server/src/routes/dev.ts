@@ -725,6 +725,11 @@ export default async function devRoutes(app: FastifyInstance) {
   app.get('/api/dev/backup', async (req, reply) => {
     const actor = dev(req);
     rateLimit(req, 'backup-download', 5, 60 * 60_000);
+    if (config.databaseBytes) {
+      // The host streams the data itself (cloudflare/worker.ts).
+      audit(db, actor, 'system.backup_download', { entity: 'system', summary: msg('Downloaded a database backup') });
+      return reply.header('x-onsite-dump', '1').send('');
+    }
     const dir = path.join(config.dataDir, 'tmp');
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `backup-${randomToken(8)}.db`);

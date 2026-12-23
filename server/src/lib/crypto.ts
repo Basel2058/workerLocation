@@ -50,13 +50,25 @@ export function jwkThumbprint(jwk: EcPublicJwk): string {
   return createHash('sha256').update(canonical).digest('base64url');
 }
 
+/** One 32-byte half of a raw signature as an ASN.1 integer. */
+function derInteger(half: Buffer): Buffer {
+  let start = 0;
+  while (start < half.length - 1 && half[start] === 0) start++;
+  let bytes = half.subarray(start);
+  if (bytes[0]! & 0x80) bytes = Buffer.concat([Buffer.from([0]), bytes]);
+  return Buffer.concat([Buffer.from([0x02, bytes.length]), bytes]);
+}
+
 /** Verifies a WebCrypto ECDSA P-256/SHA-256 signature (raw r||s encoding) over a UTF-8 string. */
 export function verifyDeviceSignature(jwk: EcPublicJwk, data: string, signatureB64Url: string): boolean {
   try {
     const key = createPublicKey({ key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, format: 'jwk' });
     const signature = Buffer.from(signatureB64Url, 'base64url');
     if (signature.length !== 64) return false;
-    return verify('sha256', Buffer.from(data, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, signature);
+    // DER instead of Node's `dsaEncoding: 'ieee-p1363'`, which Cloudflare does not support.
+    const body = Buffer.concat([derInteger(signature.subarray(0, 32)), derInteger(signature.subarray(32))]);
+    const der = Buffer.concat([Buffer.from([0x30, body.length]), body]);
+    return verify('sha256', Buffer.from(data, 'utf8'), key, der);
   } catch {
     return false;
   }

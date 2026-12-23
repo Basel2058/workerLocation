@@ -12,3 +12,5 @@ playwright-report/
 e2e/.artifacts/
 .DS_Store
 *.log
+.wrangler/
+.dev.vars
