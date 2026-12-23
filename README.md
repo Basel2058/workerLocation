@@ -94,8 +94,9 @@ Without the demo, the first start creates the owner account and prints its one-t
 The app and its database run inside Cloudflare (a Durable Object with SQLite); there is no server to look after.
 On the free plan, going over a limit gives errors until the daily reset (00:00 UTC), never a bill.
 
-1. Cloudflare dashboard → **Workers & Pages → Create → Import a repository** → this repository, branch
-   `cloudflare-hosting`. Build command: empty. Deploy command: `npx wrangler deploy`.
+1. Cloudflare dashboard → **Workers & Pages → Create application → Hello World**, name `onsite-app`. Then in its
+   **Settings → Builds → Connect**: this repository, production branch `cloudflare-hosting`, build command empty,
+   deploy command `npx wrangler deploy`, preview builds off. The next push publishes the app.
 2. In the Worker's **Settings → Variables and Secrets**, add the **secret** `BOOTSTRAP_DEV_PASSWORD` (8+ characters).
    Until then the app answers "Setup". Sign in as `developer` with that password.
 
