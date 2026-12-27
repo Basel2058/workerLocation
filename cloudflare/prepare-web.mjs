@@ -10,6 +10,8 @@ const csp = [
   "media-src 'self' blob:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'",
   "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
+// No long Cache-Control for /assets/*: Cloudflare answers a missing file with the page (single-page-application), and a
+// browser would then keep that page in place of a script for a year. The service worker keeps the files instead.
 fs.writeFileSync('dist/web/_headers', `/*
   Content-Security-Policy: ${csp}
   X-Content-Type-Options: nosniff
@@ -18,7 +20,4 @@ fs.writeFileSync('dist/web/_headers', `/*
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: geolocation=(self), camera=(self), microphone=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000
-/assets/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
 `);

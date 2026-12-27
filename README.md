@@ -123,6 +123,12 @@ Every push to that branch publishes the new version; the data stays. **Never del
   says *Skipped* here: there is no disk to put it on. Download a backup regularly.
 - **Try it on your computer:** put `BOOTSTRAP_DEV_PASSWORD=...` in `.dev.vars`, then `npx wrangler dev`.
 - The Cloudflare parts are in `cloudflare/` and `wrangler.jsonc`; the server code is the same for every host.
+- **Staying within the free plan:** the limit that matters is 5 million database rows read per day. With a year of data
+  for 40 workers, a refresh of the manager's board reads under 1,000 rows (3 when nothing changed), a worker's home
+  screen under 50 and a check-in under 100. This only holds while queries go through an index and do not walk through
+  past records: `server/test/volume.test.ts` checks that for every page that refreshes by itself.
+- Its SQLite takes at most 100 values per query and 50 bytes per `LIKE` pattern. All server tests enforce this
+  (`server/test/helpers.ts`), so pass long lists as one JSON value (`json_each`) and search with `contains()`.
 
 ### Free: Oracle Cloud "Always Free" server + free DuckDNS address
 
