@@ -31,11 +31,18 @@ export const ui: Translation<typeof en> = {
     server: 'אירעה תקלה בשרת. כדאי לנסות שוב.',
     failed: 'הבקשה נכשלה.',
     download: 'ההורדה נכשלה.',
+    crashed: 'המסך הזה הפסיק לעבוד. התקלה דווחה.',
+    startPage: 'מעבר לדף הראשי',
   },
   language: {
     label: 'שפה',
     choose: 'בחירת שפה',
     hint: 'האפליקציה, ההודעות וההתראות יוצגו בשפה הזו.',
+  },
+  opened: {
+    banner: 'זה החשבון של {name}.',
+    logged: 'השינויים נרשמים על שמך.',
+    leave: 'חזרה לניהול',
   },
   badge: {
     overflow: '99+',

@@ -470,7 +470,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
       ref={ref}
       className={cx(
         fieldBase,
-        "h-11 appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%2398a2b3%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pe-9 rtl:bg-[left_12px_center] sm:h-10",
+        "h-11 max-w-full appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%2398a2b3%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pe-9 rtl:bg-[left_12px_center] sm:h-10",
         className,
       )}
       {...rest}
@@ -539,7 +539,7 @@ export function Segmented<T extends string>({
   size?: 'sm' | 'md';
 }) {
   return (
-    <div role="tablist" className={cx('inline-flex rounded-xl bg-surface-2 p-1 ring-1 ring-inset ring-line', className)}>
+    <div role="tablist" className={cx('inline-flex max-w-full overflow-x-auto rounded-xl bg-surface-2 p-1 ring-1 ring-inset ring-line scrollbar-none', className)}>
       {options.map((o) => {
         const active = o.value === value;
         const Icon = o.icon;
@@ -552,11 +552,11 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               'inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-all',
-              size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
+              size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-2.5 text-[13px] sm:px-3',
               active ? 'bg-surface text-ink shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink',
             )}
           >
-            {Icon && <Icon className="size-4" aria-hidden />}
+            {Icon && <Icon className="size-4 shrink-0 max-[399px]:hidden" aria-hidden />}
             {o.label}
           </button>
         );
@@ -606,8 +606,8 @@ export function Stat({
 
 export function Kv({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
-      <span className="shrink-0 text-muted">{label}</span>
+    <div className="grid grid-cols-[minmax(0,auto)_auto] items-start justify-between gap-4 py-2.5 text-sm">
+      <span className="text-muted">{label}</span>
       <span className="min-w-0 text-end text-ink">{children}</span>
     </div>
   );

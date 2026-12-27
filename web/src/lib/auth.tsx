@@ -1,15 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { LoginResponse, MeResponse, PublicConfig, SessionUser } from '../../../shared/types';
+import { leaveAccountHref, openedAccountId } from './acting';
 import { ApiError, get, onAuthError, post } from './api';
 
-type Status = 'loading' | 'signed-out' | 'needs-code' | 'signed-in';
+type Status = 'loading' | 'unreachable' | 'signed-out' | 'needs-code' | 'signed-in';
 
 interface AuthValue {
   status: Status;
   user: SessionUser | null;
+  /** Set when the app owner has opened this account: who is really using it. */
+  owner: MeResponse['owner'];
   login(username: string, password: string): Promise<void>;
   verifyCode(code: string): Promise<void>;
+  /** Signs out. In an account the owner opened: back to the owner console. */
   logout(): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -18,19 +22,37 @@ const AuthContext = createContext<AuthValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
-  const [user, setUser] = useState<SessionUser | null>(null);
+  const [me, setMe] = useState<MeResponse | null>(null);
   const queryClient = useQueryClient();
 
   const refresh = useCallback(async () => {
     try {
-      const me = await get<MeResponse>('/api/auth/me');
-      setUser(me.user);
+      setMe(await get<MeResponse>('/api/auth/me'));
       setStatus('signed-in');
     } catch (err) {
-      setUser(null);
-      setStatus(err instanceof ApiError && err.code === 'MFA_REQUIRED' ? 'needs-code' : 'signed-out');
+      const { status: code, code: reason } = err instanceof ApiError ? err : { status: 0, code: '' };
+      if (code === 0 || code === 429 || code >= 500) {
+        // No answer does not mean signed out: a worker with a weak signal must not have to find their password.
+        setStatus((s) => (s === 'signed-in' ? s : 'unreachable'));
+      } else if (openedAccountId !== null && code !== 401) {
+        // Not the owner's browser, or the account is gone: on to this person's own app.
+        window.location.replace('/');
+      } else {
+        setMe(null);
+        setStatus(reason === 'MFA_REQUIRED' ? 'needs-code' : 'signed-out');
+      }
     }
   }, []);
+
+  /** After signing in. In an opened account the server first has to say whether this person may be there. */
+  const enter = useCallback(
+    async (user: SessionUser) => {
+      if (openedAccountId !== null) return refresh();
+      setMe({ user, owner: null });
+      setStatus('signed-in');
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     void refresh();
@@ -39,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onAuthError((err) => {
-        setUser(null);
+        setMe(null);
         setStatus(err.code === 'MFA_REQUIRED' ? 'needs-code' : 'signed-out');
         queryClient.clear();
       }),
@@ -49,31 +71,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthValue>(
     () => ({
       status,
-      user,
+      user: me?.user ?? null,
+      owner: me?.owner ?? null,
       async login(username, password) {
-        const res = await post<LoginResponse>('/api/auth/login', { username, password });
+        const res = await post<LoginResponse>('/api/auth/login', { username, password }, { asSelf: true });
         queryClient.clear();
-        if (res.needsTotp) {
-          setStatus('needs-code');
-          return;
-        }
-        setUser(res.user!);
-        setStatus('signed-in');
+        if (res.needsTotp) setStatus('needs-code');
+        else await enter(res.user!);
       },
       async verifyCode(code) {
-        const res = await post<LoginResponse>('/api/auth/totp', { code });
-        setUser(res.user!);
-        setStatus('signed-in');
+        const res = await post<LoginResponse>('/api/auth/totp', { code }, { asSelf: true });
+        await enter(res.user!);
       },
       async logout() {
+        if (openedAccountId !== null) {
+          window.location.assign(leaveAccountHref);
+          return;
+        }
         await post('/api/auth/logout').catch(() => undefined);
         queryClient.clear();
-        setUser(null);
+        setMe(null);
         setStatus('signed-out');
       },
       refresh,
     }),
-    [status, user, refresh, queryClient],
+    [status, me, enter, refresh, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

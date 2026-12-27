@@ -249,7 +249,7 @@ export function PunchFlow({ kind, presenceId, timezone, clockInAt, onClose }: Pr
   // Portal to <body>: animated (transformed) ancestors would otherwise trap a fixed overlay.
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col bg-bg" role="dialog" aria-modal="true" aria-label={verb}>
-      <div className="safe-top flex items-center justify-between px-4 pt-3">
+      <div className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),12px)]">
         <span className="text-sm font-medium text-muted">{verb}</span>
         {phase !== 'sending' && (
           <button onClick={close} className="grid size-10 place-items-center rounded-full text-muted hover:bg-surface-2" aria-label={t('common.close')}>

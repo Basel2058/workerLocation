@@ -62,6 +62,17 @@ export const worker = {
       confirm: 'Yes, confirm my location',
     },
   },
+  /** The app owner checks a worker in or out from the worker's account. */
+  byHand: {
+    titleIn: 'Check {name} in by hand',
+    titleOut: 'Check {name} out by hand',
+    body: 'It counts from now and is marked as added by hand, with your name. Phone, location and photo are not checked.',
+    reasonPlaceholder: 'For example: the phone is broken',
+    doneIn: '{name} is checked in',
+    doneOut: '{name} is checked out',
+    /** Under the big check-in button. */
+    hint: 'Saved as added by hand, with your name.',
+  },
   /** Setting up and approving this phone. */
   device: {
     settingUp: 'Setting up this phone…',

@@ -7,6 +7,8 @@ export interface Actor {
   name: string;
   role: string;
   ip?: string;
+  /** Name of the person whose account the owner has opened to make this change. */
+  actingAs?: string;
 }
 
 export const SYSTEM_ACTOR: Actor = { id: null, name: 'System', role: 'system' };
@@ -27,14 +29,15 @@ export function audit(
 ): void {
   const summary = storeMsg(opts.summary ?? '');
   db.prepare(
-    `INSERT INTO audit_log (at, actor_id, actor_name, actor_role, company_id, action, entity, entity_id, summary, summary_i18n,
-       details, ip)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO audit_log (at, actor_id, actor_name, actor_role, acting_as, company_id, action, entity, entity_id, summary,
+       summary_i18n, details, ip)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     nowIso(),
     actor.id,
     actor.name,
     actor.role,
+    actor.actingAs ?? null,
     opts.companyId ?? null,
     action,
     opts.entity ?? '',

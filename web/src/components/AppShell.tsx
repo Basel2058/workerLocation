@@ -48,7 +48,7 @@ export function AppShell({
   banner?: ReactNode;
   children: ReactNode;
 }) {
-  const { user, logout } = useAuth();
+  const { user, owner, logout } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
   const location = useLocation();
   const primary = items.length > 5 ? items.slice(0, 4) : items;
@@ -105,7 +105,7 @@ export function AppShell({
             onClick={() => void logout()}
             className="mt-1 flex h-9 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2 hover:text-ink"
           >
-            <LogOut className="size-4" /> {t('ui.shell.signOut')}
+            <LogOut className="size-4" /> {owner ? t('ui.opened.leave') : t('ui.shell.signOut')}
           </button>
         </div>
       </aside>

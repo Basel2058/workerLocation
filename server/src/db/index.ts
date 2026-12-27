@@ -43,6 +43,19 @@ export function migrate(db: DB): void {
   }
 }
 
+/**
+ * Condition for searching: one of the columns contains the text, in any case (A-Z). Not LIKE, because Cloudflare's SQLite
+ * refuses patterns over 50 bytes, about 24 Arabic or Hebrew letters.
+ */
+export function contains(columns: string[], text: string): { sql: string; args: string[] } {
+  return { sql: `(${columns.map((c) => `instr(lower(${c}), lower(?)) > 0`).join(' OR ')})`, args: columns.map(() => text) };
+}
+
+/** Grows with every row that is added, changed or deleted: while it stays the same, an answer from before is still right. */
+export function changeCount(db: DB): number {
+  return (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+}
+
 /** Parse a JSON column, falling back when the stored value is malformed. */
 export function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;

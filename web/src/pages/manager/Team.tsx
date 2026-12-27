@@ -140,6 +140,7 @@ export function WorkerDetailPage() {
   if (q.isError) return <ErrorBox error={q.error} onRetry={() => void q.refetch()} />;
   const { worker, devices, recentEntries, upcomingShifts, presence } = q.data;
   const tz = m.tz;
+  const whatsapp = whatsappHref(worker.phone, tz);
   const open = recentEntries.find((e) => e.status === 'open');
   const visibleDevices = devices.filter((d) => d.status === 'active' || d.status === 'pending').concat(devices.filter((d) => d.status !== 'active' && d.status !== 'pending').slice(0, 3));
 
@@ -175,9 +176,11 @@ export function WorkerDetailPage() {
               <ButtonAnchor href={telHref(worker.phone)} variant="success" icon={Phone}>
                 {tRich('manager.shared.callPhone', { phone: <Ltr>{worker.phone}</Ltr> })}
               </ButtonAnchor>
-              <ButtonAnchor href={whatsappHref(worker.phone)} target="_blank" rel="noreferrer" icon={MessageCircle}>
-                WhatsApp
-              </ButtonAnchor>
+              {whatsapp && (
+                <ButtonAnchor href={whatsapp} target="_blank" rel="noreferrer" icon={MessageCircle}>
+                  WhatsApp
+                </ButtonAnchor>
+              )}
             </>
           ) : null
         }

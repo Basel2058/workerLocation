@@ -12,12 +12,18 @@ export function safeEqual(a: string, b: string): boolean {
 /** Unambiguous lowercase alphabet for passwords people type on phones (no 0/o, 1/l/i). */
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
-/** Generates a password like `k7mp-x4rt-9qwe` (~59 bits). */
+/** How many characters of the alphabet are letters (they come first). */
+const LETTERS = 23;
+
+/**
+ * Generates a password like `k7mp-x4rt-9qwe` (~59 bits). It starts with a letter: in an Arabic or Hebrew message,
+ * "2468-abcd" would be shown the wrong way round ("abcd-2468").
+ */
 export function generatePassword(): string {
   const bytes = randomBytes(12);
   let out = '';
   for (let i = 0; i < 12; i++) {
-    out += PASSWORD_ALPHABET[bytes[i]! % PASSWORD_ALPHABET.length];
+    out += PASSWORD_ALPHABET[bytes[i]! % (i === 0 ? LETTERS : PASSWORD_ALPHABET.length)];
     if (i === 3 || i === 7) out += '-';
   }
   return out;

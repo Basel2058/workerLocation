@@ -29,4 +29,9 @@ export const auth = {
     submit: 'Save and continue',
     signOut: 'Sign out',
   },
+  /** The server did not answer when the app opened. */
+  unreachable: {
+    title: 'No connection',
+    subtitle: 'Check your internet. The app opens by itself as soon as it reaches the server.',
+  },
 };

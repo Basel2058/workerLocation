@@ -188,14 +188,15 @@ export function SchedulePage() {
 
 function ShiftChip({ shift, tz, color, onClick }: { shift: Shift; tz: string; color: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="w-full rounded-lg bg-surface-2 px-2 py-1.5 text-start ring-1 ring-line transition-colors hover:bg-surface-3" title={shift.note || undefined}>
-      <span className="flex items-center gap-1.5">
-        <span className={cx('size-2 shrink-0 rounded-full', color)} />
-        <span className="tabular truncate text-[13px] font-medium">
-          {t('manager.schedule.chipRange', { from: fmtTimeCompact(shift.startsAt, tz), to: fmtTimeCompact(shift.endsAt, tz) })}
-        </span>
+    <button onClick={onClick} className="w-full rounded-lg bg-surface-2 px-1.5 py-1.5 text-start ring-1 ring-line transition-colors hover:bg-surface-3" title={shift.note || undefined}>
+      {/* In a narrow column this goes on two lines: with the end cut off, nobody could tell how long the shift is. */}
+      <span className="tabular block text-[13px] leading-tight font-medium">
+        {t('manager.schedule.chipRange', { from: fmtTimeCompact(shift.startsAt, tz), to: fmtTimeCompact(shift.endsAt, tz) })}
       </span>
-      <span className="mt-0.5 block truncate text-[11px] text-muted">{shift.siteName}</span>
+      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+        <span className={cx('size-2 shrink-0 rounded-full', color)} />
+        <span className="truncate">{shift.siteName}</span>
+      </span>
     </button>
   );
 }

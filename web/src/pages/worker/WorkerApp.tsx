@@ -2,7 +2,9 @@ import { CalendarDays, House, Share, SquarePlus, UserRound } from 'lucide-react'
 import { createContext, useContext, useState } from 'react';
 import { NavLink, Route, Routes } from 'react-router';
 import { LogoMark } from '../../components/Logo';
+import { OpenedAccountBar } from '../../components/OpenedAccount';
 import { Button, cx } from '../../components/ui';
+import { useAuth } from '../../lib/auth';
 import { isStandalone } from '../../lib/device';
 import { useStoredState } from '../../lib/hooks';
 import { t, tRich } from '../../lib/i18n';
@@ -13,7 +15,8 @@ import { WorkerMe } from './WorkerMe';
 import { WorkerShifts } from './WorkerShifts';
 
 interface WorkerCtx {
-  device: ReturnType<typeof useDevice>;
+  /** This phone. Null when the app owner opened the account: their browser is not, and must not become, the worker's phone. */
+  device: ReturnType<typeof useDevice> | null;
 }
 const Ctx = createContext<WorkerCtx | null>(null);
 export const useWorker = () => {
@@ -27,6 +30,11 @@ export function deviceReady(state: DeviceState) {
 }
 
 export function WorkerApp() {
+  const { owner } = useAuth();
+  return owner ? <Screens device={null} /> : <OnOwnPhone />;
+}
+
+function OnOwnPhone() {
   // iPhone home-screen apps keep their own storage, separate from Safari. Suggest installing first so the
   // phone is registered once, inside the installed app.
   const [skipInstall, setSkipInstall] = useStoredState('onsite.skipInstallHint', false);
@@ -37,9 +45,13 @@ export function WorkerApp() {
   if (gate && (device.state === 'checking' || device.state === 'registering')) {
     return <InstallHint onSkip={() => setSkipInstall(true)} />;
   }
+  return <Screens device={device} />;
+}
 
+function Screens({ device }: WorkerCtx) {
   return (
     <Ctx.Provider value={{ device }}>
+      <OpenedAccountBar className="safe-top sticky top-0 z-30" />
       <div className="mx-auto flex min-h-dvh max-w-md flex-col">
         <main className="flex-1 px-4 pt-[max(env(safe-area-inset-top),12px)] pb-28">
           <Routes>

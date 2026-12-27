@@ -24,7 +24,10 @@ Available in **English, Arabic and Hebrew** (right-to-left layout included).
 
 **You, the owner (developer role)**
 - Companies, workplaces (pick the place and radius on a map), managers and workers. You create the accounts and get
-  ready-to-send login details (copy or WhatsApp).
+  ready-to-send login details (copy or WhatsApp). Local phone numbers are fine: `052-603-7363` in a company with
+  Israel's time zone opens the WhatsApp chat with +972 52 603 7363.
+- **Enter account** (on every worker and manager): use the app exactly as that person does, see what they see and change
+  what they can change. See *Entering accounts* below.
 - Per-company rules: selfie always/random/never, GPS precision, late grace time, check-ins without shifts, photo retention…
 - Health overview, background jobs, error log (server *and* workers' phones), security alerts, full change history,
   every check-in with its evidence (GPS readings, photo, phone, network), active sessions, one-click database backup.
@@ -42,6 +45,19 @@ Available in **English, Arabic and Hebrew** (right-to-left layout included).
   week (Sunday, Monday or Saturday) for schedules and weekly hours.
 - Translators: see `web/src/i18n/README.md` (guide and glossary) and `server/src/i18n/` (server texts). The tests fail
   when a server text has no Arabic or Hebrew translation.
+
+## Entering accounts
+
+The owner opens anyone's account with **People → Enter account**, without their password. A violet bar shows whose
+account it is and leads back. Each browser tab has its own account (`/as/<id>` in the address), so the owner console can
+stay open next to it. Turned-off accounts can be entered too; other owners' accounts cannot.
+
+- Everything changed there is saved in the change history under the **owner's** name, with whose account it was.
+- The owner's phone or computer never becomes the worker's phone. Checking in or out from a worker's account asks for the
+  workplace and a reason, and is recorded as *added by hand* by the owner, without location or photo.
+- What only the person can do on their own phone stays with them: registering it, answering a presence check,
+  notifications, and turning on two-step sign-in (the owner can turn it off).
+- Only the owner role can do this. The server checks it on every request, not just the screen.
 
 ## How cheating is prevented
 

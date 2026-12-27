@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import { isLocale, parseAcceptLanguage } from '../../shared/i18n';
-import { loadSession, SESSION_COOKIE, touchSession } from './auth/sessions';
+import { loadSession, openedAccount, SESSION_COOKIE, sessionTtlMs, setSessionCookie, touchSession } from './auth/sessions';
 import type { AppConfig } from './config';
 import { openDatabase, type DB } from './db';
 import type { CompanyRow } from './db/rows';
@@ -116,12 +116,16 @@ export async function buildApp(config: AppConfig, opts: { db?: DB } = {}): Promi
     if (token) {
       const loaded = loadSession(db, token);
       if (loaded) {
-        const company = loaded.user.company_id
-          ? ((db.prepare('SELECT * FROM companies WHERE id = ?').get(loaded.user.company_id) as CompanyRow | undefined) ?? null)
+        if (touchSession(db, loaded.session, loaded.user, req.ip)) {
+          setSessionCookie(reply, config, token, sessionTtlMs(loaded.user.role));
+        }
+        const actAs = req.headers['x-act-as'];
+        const user = actAs === undefined ? loaded.user : openedAccount(db, loaded, actAs);
+        const company = user.company_id
+          ? ((db.prepare('SELECT * FROM companies WHERE id = ?').get(user.company_id) as CompanyRow | undefined) ?? null)
           : null;
-        req.auth = { session: loaded.session, user: loaded.user, company };
-        preferAccountLocale(loaded.user.locale);
-        touchSession(db, loaded.session, loaded.user, req.ip);
+        req.auth = { session: loaded.session, user, company, owner: actAs === undefined ? null : loaded.user };
+        preferAccountLocale(user.locale);
       }
     }
   });
@@ -155,6 +159,7 @@ export async function buildApp(config: AppConfig, opts: { db?: DB } = {}): Promi
       method: req.method,
       url: req.url.split('?')[0],
       userId: req.auth?.user.id,
+      ownerId: req.auth?.owner?.id,
     });
     return sendError(reply, new AppError(500, 'SERVER_ERROR', 'Something went wrong on our side. Please try again.'));
   });
@@ -183,7 +188,8 @@ export async function buildApp(config: AppConfig, opts: { db?: DB } = {}): Promi
     : null;
 
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api/') || req.method !== 'GET' || !indexHtml) {
+    // A file of an older version must fail as missing: the page as its answer would be cached as that file.
+    if (/^\/(api|assets)\//.test(req.url) || req.method !== 'GET' || !indexHtml) {
       return sendError(reply, new AppError(404, 'NOT_FOUND', 'Not found.'));
     }
     // Single-page app: unknown paths render the app shell, which routes on the client.

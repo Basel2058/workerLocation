@@ -97,14 +97,11 @@ export function toPunchSummary(row: PunchListRow): PunchSummary {
 }
 
 export function loadPunches(db: DB, ids: Array<number | null>): Map<number, PunchSummary> {
-  const wanted = [...new Set(ids.filter((id): id is number => id !== null))];
-  const map = new Map<number, PunchSummary>();
-  for (let i = 0; i < wanted.length; i += 500) {
-    const chunk = wanted.slice(i, i + 500);
-    const rows = db.prepare(`${PUNCH_SELECT} WHERE p.id IN (${chunk.map(() => '?').join(',')})`).all(...chunk) as PunchListRow[];
-    for (const row of rows) map.set(row.id, toPunchSummary(row));
-  }
-  return map;
+  const wanted = [...new Set(ids.filter((id) => id !== null))];
+  if (wanted.length === 0) return new Map();
+  // As one JSON value: Cloudflare's SQLite takes at most 100 values per query, less than a week of eight workers.
+  const rows = db.prepare(`${PUNCH_SELECT} WHERE p.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(wanted)) as PunchListRow[];
+  return new Map(rows.map((row) => [row.id, toPunchSummary(row)]));
 }
 
 export function getPunchSummary(db: DB, companyId: number, punchId: number): PunchSummary & { workerId: number; entryId: number | null } {
@@ -180,7 +177,8 @@ export function listEntries(
   company: CompanyRow,
   filter: { start: string; end: string; workerId?: number; includeVoid?: boolean },
 ): TimeEntry[] {
-  const where = ['e.company_id = ?', 'e.clock_in_at >= ?', 'e.clock_in_at < ?'];
+  // "+": for one worker, their own index is the short way.
+  const where = [`${filter.workerId ? '+' : ''}e.company_id = ?`, 'e.clock_in_at >= ?', 'e.clock_in_at < ?'];
   const args: unknown[] = [company.id, filter.start, filter.end];
   if (filter.workerId) {
     where.push('e.worker_id = ?');

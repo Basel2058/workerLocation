@@ -123,9 +123,10 @@ export function riskHistory(db: DB, company: CompanyRow, workerId: number, now: 
   const prev = db
     .prepare(
       `SELECT lat, lng, at FROM (
-         SELECT lat, lng, at FROM punches WHERE worker_id = ? AND lat IS NOT NULL
+         SELECT * FROM (SELECT lat, lng, at FROM punches WHERE worker_id = ? AND lat IS NOT NULL ORDER BY at DESC LIMIT 1)
          UNION ALL
-         SELECT lat, lng, responded_at AS at FROM presence_checks WHERE worker_id = ? AND lat IS NOT NULL
+         SELECT * FROM (SELECT lat, lng, responded_at AS at FROM presence_checks WHERE worker_id = ? AND lat IS NOT NULL
+           ORDER BY requested_at DESC LIMIT 1)
        ) ORDER BY at DESC LIMIT 1`,
     )
     .get(workerId, workerId) as { lat: number; lng: number; at: string } | undefined;

@@ -57,6 +57,15 @@ export const worker: Translation<typeof en> = {
       confirm: 'نعم، تأكيد موقعي',
     },
   },
+  byHand: {
+    titleIn: 'تسجيل حضور {name} يدويًا',
+    titleOut: 'تسجيل انصراف {name} يدويًا',
+    body: 'يُحسب التسجيل من الآن، ويُحفظ كإضافة يدوية باسمك. لا يتم التحقق من الهاتف أو الموقع أو الصورة.',
+    reasonPlaceholder: 'مثلًا: الهاتف معطّل',
+    doneIn: 'تم تسجيل حضور {name}',
+    doneOut: 'تم تسجيل انصراف {name}',
+    hint: 'يُحفظ كإضافة يدوية باسمك.',
+  },
   device: {
     settingUp: 'جارٍ إعداد هذا الهاتف…',
     onlyOnce: 'يحدث هذا مرة واحدة فقط.',

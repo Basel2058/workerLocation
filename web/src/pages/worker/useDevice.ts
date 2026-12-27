@@ -15,7 +15,7 @@ export type DeviceState =
   | 'conflict'
   | 'error';
 
-interface DeviceInfo {
+export interface DeviceInfo {
   state: DeviceState;
   keyId: string | null;
   error: string | null;

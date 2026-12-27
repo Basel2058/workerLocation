@@ -1,4 +1,5 @@
 import { webcrypto } from 'node:crypto';
+import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import type { ClientEnvironment, LocationSample, PunchPayload, SignedEnvelope } from '../../shared/types';
 import { buildApp } from '../src/app';
@@ -8,6 +9,40 @@ import { hashPassword } from '../src/auth/password';
 import { nowIso } from '../src/lib/time';
 
 const subtle = webcrypto.subtle;
+
+// The app also runs on Cloudflare, whose SQLite takes at most 100 values per query and 50 bytes per LIKE pattern
+// (developers.cloudflare.com/durable-objects/platform/limits). Going over fails only there, and only once there is
+// enough data, so all tests check it here.
+interface Query {
+  sql: string;
+  args: unknown[];
+}
+let recorded: Query[] | null = null;
+const statement = Object.getPrototypeOf(new Database(':memory:').prepare('SELECT 1')) as Record<string, (...args: unknown[]) => unknown>;
+for (const method of ['run', 'get', 'all', 'iterate']) {
+  const original = statement[method]!;
+  statement[method] = function (this: { source: string }, ...args: unknown[]) {
+    recorded?.push({ sql: this.source, args });
+    const values = args.flatMap((a) => (a !== null && typeof a === 'object' && !Buffer.isBuffer(a) ? Object.values(a) : [a]));
+    if (values.length > 100) throw new Error(`Cloudflare allows 100 values per query, not ${values.length}: ${this.source}`);
+    if (/\bLIKE\s+\?/i.test(this.source) && values.some((v) => typeof v === 'string' && Buffer.byteLength(v) >= 50)) {
+      throw new Error(`Cloudflare allows LIKE patterns of up to 50 bytes: ${this.source}`);
+    }
+    return original.apply(this, args);
+  };
+}
+
+/** The queries made while `fn` runs. */
+export async function queriesOf(fn: () => Promise<unknown>): Promise<Query[]> {
+  const list: Query[] = [];
+  recorded = list;
+  try {
+    await fn();
+  } finally {
+    recorded = null;
+  }
+  return list;
+}
 
 export async function makeApp(): Promise<FastifyInstance> {
   const config = loadConfig({

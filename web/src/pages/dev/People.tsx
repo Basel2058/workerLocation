@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, KeyRound, LogOut, MessageCircle, Plus, Search, ShieldOff, Smartphone, Trash2, Unlock, UserRoundCheck, UserRoundX } from 'lucide-react';
+import { ArrowLeft, Copy, KeyRound, LogIn, LogOut, MessageCircle, Plus, Search, ShieldOff, Smartphone, Trash2, Unlock, UserRoundCheck, UserRoundX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { LOCALE_INFO, LOCALES, type Locale } from '../../../../shared/i18n';
@@ -25,10 +25,11 @@ import {
   Switch,
   Textarea,
 } from '../../components/ui';
+import { enterAccountHref } from '../../lib/acting';
 import { del, errorMessage, get, patch, post, qs } from '../../lib/api';
 import { usePublicConfig } from '../../lib/auth';
-import { fmtDateTime, fmtRelative, whatsappHref } from '../../lib/format';
-import { getLocale, t, translate, tRich, useLoadedLocale } from '../../lib/i18n';
+import { fmtDateTime, fmtRelative, whatsappHref, whatsappNumber } from '../../lib/format';
+import { getLocale, t, translatePlain, tRich, useLoadedLocale } from '../../lib/i18n';
 import { deviceBadge } from '../manager/Team';
 import { roleLabel } from './util';
 
@@ -55,13 +56,15 @@ export function CredentialsDialog({ creds, onClose }: { creds: CreatedCredential
   const lang = useLoadedLocale(creds?.user.locale ?? getLocale());
   if (!creds) return <Dialog open={false} onClose={onClose} />;
   const url = window.location.origin;
-  const message = translate(lang, 'dev.credentials.message', {
+  const message = translatePlain(lang, 'dev.credentials.message', {
     name: creds.user.fullName.split(' ')[0],
     app: config?.appName ?? 'OnSite',
     url,
     username: creds.user.username,
     password: creds.password,
   });
+  const { phone, timezone } = creds.user;
+  const recipient = whatsappNumber(phone, timezone);
   const copy = async (text: string, what: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -78,11 +81,9 @@ export function CredentialsDialog({ creds, onClose }: { creds: CreatedCredential
       description={t('dev.credentials.description')}
       footer={
         <>
-          {creds.user.phone && (
-            <ButtonAnchor href={`${whatsappHref(creds.user.phone)}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" icon={MessageCircle}>
-              {t('dev.credentials.whatsapp')}
-            </ButtonAnchor>
-          )}
+          <ButtonAnchor href={whatsappHref(phone, timezone, message)!} target="_blank" rel="noreferrer" icon={MessageCircle}>
+            {t('dev.credentials.whatsapp')}
+          </ButtonAnchor>
           <Button icon={Copy} onClick={() => void copy(message, t('dev.credentials.messageName'))}>
             {t('dev.credentials.copyMessage')}
           </Button>
@@ -110,6 +111,11 @@ export function CredentialsDialog({ creds, onClose }: { creds: CreatedCredential
           </div>
         ))}
         <p className="text-[13px] text-muted">{tRich('dev.credentials.address', { url: <Ltr className="font-medium text-ink">{url}</Ltr> })}</p>
+        <p className="text-[13px] text-muted">
+          {recipient
+            ? tRich('dev.credentials.whatsappTo', { phone: <Ltr className="font-medium text-ink">+{recipient}</Ltr> })
+            : t('dev.credentials.whatsappAsks')}
+        </p>
       </div>
     </Dialog>
   );
@@ -307,49 +313,62 @@ export function PeopleTable({ people, emptyText }: { people: UserRecord[]; empty
   return (
     <div className="divide-y divide-line">
       {people.map((u) => (
-        <ButtonLink
-          key={u.id}
-          to={`/dev/people/${u.id}`}
-          variant="ghost"
-          className="h-auto w-full justify-start gap-3 rounded-none px-5 py-3 text-start font-normal"
-        >
-          <Avatar name={u.fullName} size={36} />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-2">
-              <span className="truncate font-medium text-ink">{u.fullName}</span>
-              <Badge tone={ROLE_TONE[u.role]}>{roleLabel(u.role)}</Badge>
-              {!u.active && <Badge tone="gray">{t('dev.people.off')}</Badge>}
-              {u.locked && <Badge tone="red">{t('dev.people.locked')}</Badge>}
+        <div key={u.id} className="flex items-center gap-2 pe-3 transition-colors hover:bg-surface-2 sm:pe-5">
+          <ButtonLink
+            to={`/dev/people/${u.id}`}
+            variant="ghost"
+            className="h-auto min-w-0 flex-1 justify-start gap-3 rounded-none py-3 ps-5 pe-0 text-start font-normal hover:bg-transparent"
+          >
+            <Avatar name={u.fullName} size={36} />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="truncate font-medium text-ink">{u.fullName}</span>
+                <Badge tone={ROLE_TONE[u.role]}>{roleLabel(u.role)}</Badge>
+                {!u.active && <Badge tone="gray">{t('dev.people.off')}</Badge>}
+                {u.locked && <Badge tone="red">{t('dev.people.locked')}</Badge>}
+              </span>
+              <span className="block truncate text-[13px] text-muted">
+                <Ltr>@{u.username}</Ltr>
+                {u.companyName && (
+                  <>
+                    {' · '}
+                    <bdi>{u.companyName}</bdi>
+                  </>
+                )}
+                {u.phone && (
+                  <>
+                    {' · '}
+                    <Ltr>{u.phone}</Ltr>
+                  </>
+                )}
+              </span>
             </span>
-            <span className="block truncate text-[13px] text-muted">
-              <Ltr>@{u.username}</Ltr>
-              {u.companyName && (
-                <>
-                  {' · '}
-                  <bdi>{u.companyName}</bdi>
-                </>
-              )}
-              {u.phone && (
-                <>
-                  {' · '}
-                  <Ltr>{u.phone}</Ltr>
-                </>
-              )}
+            <span className="hidden text-end text-xs text-muted sm:block">
+              {u.role === 'worker'
+                ? u.activeDevice
+                  ? u.activeDevice.label
+                  : u.pendingDevices
+                    ? t('dev.people.phoneWaiting')
+                    : t('dev.people.noPhone')
+                : u.totpEnabled
+                  ? t('dev.people.twoStepOn')
+                  : ''}
+              <span className="block">{u.lastSeenAt ? t('dev.people.seen', { when: fmtRelative(u.lastSeenAt) }) : t('dev.people.neverSignedIn')}</span>
             </span>
-          </span>
-          <span className="hidden text-end text-xs text-muted sm:block">
-            {u.role === 'worker'
-              ? u.activeDevice
-                ? u.activeDevice.label
-                : u.pendingDevices
-                  ? t('dev.people.phoneWaiting')
-                  : t('dev.people.noPhone')
-              : u.totpEnabled
-                ? t('dev.people.twoStepOn')
-                : ''}
-            <span className="block">{u.lastSeenAt ? t('dev.people.seen', { when: fmtRelative(u.lastSeenAt) }) : t('dev.people.neverSignedIn')}</span>
-          </span>
-        </ButtonLink>
+          </ButtonLink>
+          {u.role !== 'developer' && (
+            <ButtonAnchor
+              href={enterAccountHref(u.id)}
+              size="sm"
+              icon={LogIn}
+              aria-label={t('dev.people.enterAccountOf', { name: u.fullName })}
+              title={t('dev.people.enterAccountOf', { name: u.fullName })}
+              className="shrink-0 max-md:size-9 max-md:px-0"
+            >
+              <span className="hidden md:inline">{t('dev.people.enterAccount')}</span>
+            </ButtonAnchor>
+          )}
+        </div>
       ))}
     </div>
   );
@@ -506,9 +525,14 @@ export function PersonDetailPage() {
           </span>
         }
         actions={
-          user.role === 'worker' && user.companyId ? (
-            <ButtonLink to={`/c/${user.companyId}/team/${user.id}`}>{t('dev.people.openInDashboard')}</ButtonLink>
-          ) : null
+          user.role === 'developer' ? null : (
+            <>
+              {user.role === 'worker' && <ButtonLink to={`/c/${user.companyId}/team/${user.id}`}>{t('dev.people.openInDashboard')}</ButtonLink>}
+              <ButtonAnchor href={enterAccountHref(user.id)} variant="brand" icon={LogIn}>
+                {t('dev.people.enterAccount')}
+              </ButtonAnchor>
+            </>
+          )
         }
       />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[3fr_2fr]">

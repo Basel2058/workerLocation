@@ -390,6 +390,7 @@ export function AuditPage() {
                     <p className="text-sm">{a.summary || <Ltr>{a.action}</Ltr>}</p>
                     <p className="text-xs text-muted">
                       {fmtDateTime(a.at, UTC)} UTC · <bdi>{a.actorName}</bdi> ({roleLabel(a.actorRole)})
+                      {a.actingAs && ` · ${t('dev.audit.actingAs', { name: a.actingAs })}`}
                       {a.companyName && (
                         <>
                           {' · '}

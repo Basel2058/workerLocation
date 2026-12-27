@@ -100,7 +100,7 @@ export function getReviewQueue(db: DB, company: CompanyRow): ReviewQueue {
     db
       .prepare(
         `${EVENT_SELECT} WHERE ev.company_id = ? AND ev.resolved_at IS NULL AND ev.kind IN (${kindList})
-         AND ev.at >= ? ORDER BY ev.id DESC LIMIT 100`,
+         AND ev.at >= ? ORDER BY +ev.id DESC LIMIT 100`,
       )
       .all(company.id, new Date(Date.now() - 30 * 86_400_000).toISOString()) as EventListRow[]
   ).map(toSecurityEvent);

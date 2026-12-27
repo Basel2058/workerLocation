@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Languages } from 'lucide-react';
 import { useEffect, useRef, type SelectHTMLAttributes } from 'react';
 import { isLocale, LOCALE_INFO, LOCALES, type Locale } from '../../../shared/i18n';
+import { openedAccountId } from '../lib/acting';
 import { post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { t, useI18n } from '../lib/i18n';
@@ -33,7 +34,8 @@ export function useChangeLanguage() {
 
 /**
  * After sign-in: use the account's language, unless the person just picked one on the sign-in screen
- * (or never chose one), in which case the account remembers the current language.
+ * (or never chose one), in which case the account remembers the current language. An account the owner opened is
+ * shown in its own language, and the owner's never ends up on it.
  */
 export function LocaleSync() {
   const { user } = useAuth();
@@ -46,6 +48,10 @@ export function LocaleSync() {
     }
     if (syncedFor.current === user.id) return;
     syncedFor.current = user.id;
+    if (openedAccountId !== null) {
+      if (user.locale && user.locale !== locale) void setLocale(user.locale);
+      return;
+    }
     let picked: string | null = null;
     try {
       picked = sessionStorage.getItem(PICKED_KEY);

@@ -23,8 +23,11 @@ export interface Ctx {
 
 export interface AuthInfo {
   session: SessionRow;
+  /** Whose account the request works in. */
   user: UserRow;
   company: CompanyRow | null;
+  /** Set when the app owner has opened this person's account: the owner, who is really making the request. */
+  owner: UserRow | null;
 }
 
 declare module 'fastify' {
@@ -45,6 +48,8 @@ export function requireAuth(req: FastifyRequest, opts: AuthOptions = {}): AuthIn
   const auth = req.auth;
   if (!auth) throw unauthorized();
   if (auth.session.mfa_pending) throw unauthorized('Enter your verification code.', 'MFA_REQUIRED');
+  // The owner may look into any account, also one that is turned off or still has its first password.
+  if (auth.owner) return auth;
   if (auth.user.must_change_password && !opts.allowPasswordChange) {
     throw forbidden('Please choose a new password first.', 'PASSWORD_CHANGE_REQUIRED');
   }
@@ -60,11 +65,23 @@ export function requireRole(req: FastifyRequest, ...roles: Role[]): AuthInfo {
   return auth;
 }
 
+/** For what only the account's own person can do, from their own phone (their key, location, notifications). */
+export function requireOwnDevice(auth: AuthInfo): void {
+  if (auth.owner) throw forbidden('This only works on the person’s own phone.', 'OWN_DEVICE_ONLY');
+}
+
+/** Who the change history names: always the real person, also when the owner works in someone's account. */
 export function actorOf(req: FastifyRequest): Actor {
-  const user = req.auth?.user;
-  return user
-    ? { id: user.id, name: user.full_name, role: user.role, ip: req.ip }
-    : { id: null, name: 'Anonymous', role: 'anonymous', ip: req.ip };
+  const auth = req.auth;
+  if (!auth) return { id: null, name: 'Anonymous', role: 'anonymous', ip: req.ip };
+  const real = auth.owner ?? auth.user;
+  return {
+    id: real.id,
+    name: real.full_name,
+    role: real.role,
+    ip: req.ip,
+    actingAs: auth.owner ? auth.user.full_name : undefined,
+  };
 }
 
 export interface CompanyScope {

@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from '../../../shared/types';
+import { openedAccountHeader } from './acting';
 import { getLocale, t } from './i18n';
 
 export class ApiError extends Error {
@@ -16,6 +17,8 @@ export class ApiError extends Error {
 export interface RequestOptions {
   /** Developer acting on a company dashboard. */
   companyId?: number | null;
+  /** Signing in: about the person at the keyboard, also in an account the owner opened. */
+  asSelf?: boolean;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -35,6 +38,7 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     'x-requested-with': 'onsite',
     'x-lang': getLocale(),
     accept: 'application/json',
+    ...(opts.asSelf ? {} : openedAccountHeader),
     ...opts.headers,
   };
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -101,7 +105,7 @@ export function qs(params: Record<string, string | number | boolean | null | und
 
 /** Downloads a file from the API (works with the developer's company header, unlike a plain link). */
 export async function downloadFile(path: string, opts: RequestOptions = {}): Promise<void> {
-  const headers: Record<string, string> = { 'x-lang': getLocale(), ...opts.headers };
+  const headers: Record<string, string> = { 'x-lang': getLocale(), ...openedAccountHeader, ...opts.headers };
   if (opts.companyId) headers['x-company-id'] = String(opts.companyId);
   const res = await fetch(path, { headers, credentials: 'same-origin' });
   if (!res.ok) {

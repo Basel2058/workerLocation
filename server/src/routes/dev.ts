@@ -17,8 +17,10 @@ import type {
   UserRecord,
 } from '../../../shared/types';
 import { LOCALES } from '../../../shared/i18n';
+import { cleanPhone } from '../../../shared/phone';
 import { hashPassword, passwordProblem } from '../auth/password';
 import { revokeUserSessions } from '../auth/sessions';
+import { contains } from '../db';
 import type { CompanyRow, SiteRow, UserRow } from '../db/rows';
 import { actorOf, idParam, rateLimit, requireRole } from '../http';
 import { msg, tr } from '../i18n';
@@ -64,9 +66,9 @@ const usernameSchema = z
   .regex(/^[a-z0-9][a-z0-9._-]{2,39}$/, 'Use 3–40 letters, numbers, dots, dashes or underscores.');
 const phoneSchema = z
   .string()
-  .trim()
-  .max(30)
-  .refine((v) => v === '' || /^\+?[\d\s\-().]{6,30}$/.test(v), 'Enter a valid phone number.');
+  .max(100)
+  .transform(cleanPhone)
+  .refine((v) => v === '' || (/^\+?[\d\s\-()./]{6,30}$/.test(v) && v.replace(/\D/g, '').length >= 6), 'Enter a valid phone number.');
 
 const siteSchema = z.object({
   name: nameSchema,
@@ -541,9 +543,9 @@ export default async function devRoutes(app: FastifyInstance) {
       args.push(q.companyId);
     }
     if (q.q) {
-      where.push("(a.summary LIKE ? ESCAPE '\\' OR a.actor_name LIKE ? ESCAPE '\\' OR a.action LIKE ? ESCAPE '\\')");
-      const like = `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      args.push(like, like, like);
+      const match = contains(['a.summary', 'a.actor_name', 'a.acting_as', 'a.action'], q.q);
+      where.push(match.sql);
+      args.push(...match.args);
     }
     const rows = db
       .prepare(
