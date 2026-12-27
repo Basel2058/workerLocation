@@ -311,4 +311,27 @@ ALTER TABLE security_events ADD COLUMN message_i18n TEXT;
 ALTER TABLE job_runs ADD COLUMN last_message_i18n TEXT;
 `,
   },
+  {
+    id: 3,
+    name: 'owner opens accounts',
+    sql: `
+-- The owner can open a person's account. Changes made there stay under the owner's name; this is whose account it was.
+ALTER TABLE audit_log ADD COLUMN acting_as TEXT;
+`,
+  },
+  {
+    id: 4,
+    name: 'indexes for open matters',
+    sql: `
+-- Open apps ask for these every few seconds. Each index holds only the few rows that still need someone's attention, so
+-- the answer does not get slower with every month of history. Cloudflare's free plan also counts every row that is read.
+CREATE INDEX punches_pending ON punches(company_id, at) WHERE review_status = 'pending';
+CREATE INDEX punches_refused ON punches(worker_id, reviewed_at) WHERE review_status = 'rejected';
+CREATE INDEX entries_incomplete ON time_entries(company_id, clock_in_at) WHERE status = 'incomplete';
+CREATE INDEX presence_pending ON presence_checks(worker_id, expires_at) WHERE status = 'pending';
+CREATE INDEX security_open ON security_events(company_id, kind, at) WHERE resolved_at IS NULL;
+CREATE INDEX security_serious ON security_events(at) WHERE severity <> 'info';
+CREATE INDEX system_logs_errors ON system_logs(at) WHERE level = 'error' AND resolved_at IS NULL;
+`,
+  },
 ];

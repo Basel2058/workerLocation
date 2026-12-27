@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorMessage } from '../lib/api';
 import { cx } from './ui';
 
@@ -32,12 +32,27 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     info: (m) => push('info', m),
   };
   const icons = { success: CircleCheck, error: CircleAlert, info: Info };
+
+  // As a popover the messages are in the browser's top layer, like dialogs. Opened anew for each message, they are above
+  // a dialog that is open; otherwise they would be blurred behind it. Older browsers show them as a normal element.
+  // On phones dialogs come up from the bottom, so messages move to the top to leave the dialog's buttons free.
+  const layer = useRef<HTMLDivElement>(null);
+  const newest = items.at(-1)?.id;
+  useEffect(() => {
+    const el = layer.current;
+    el?.toggleAttribute('data-over-dialog', !!document.querySelector('dialog[open]'));
+    if (!el?.showPopover) return;
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (newest !== undefined) el.showPopover();
+  }, [newest]);
   return (
     <ToastContext.Provider value={api}>
       {children}
       <div
+        ref={layer}
+        popover="manual"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6"
+        className="pointer-events-none fixed inset-x-0 top-auto bottom-[calc(env(safe-area-inset-bottom)+84px)] z-[60] flex w-full max-w-none flex-col items-center gap-2 overflow-visible bg-transparent px-4 max-lg:data-over-dialog:top-[max(env(safe-area-inset-top),12px)] max-lg:data-over-dialog:bottom-auto lg:bottom-6"
       >
         {items.map((t) => {
           const Icon = icons[t.tone];

@@ -40,7 +40,9 @@ function matches(row: LiveRow, filter: Filter): boolean {
 
 export function LivePage() {
   const m = useManager();
-  const [siteId, setSiteId] = useStoredState<number>(`onsite.live.site.${m.companyId ?? 0}`, 0);
+  const [savedSiteId, setSiteId] = useStoredState<number>(`onsite.live.site.${m.companyId ?? 0}`, 0);
+  // The saved workplace may be gone, or be another company's: this browser may have been in several accounts.
+  const siteId = m.sites.some((s) => s.id === savedSiteId) ? savedSiteId : 0;
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setView] = useState<'list' | 'map'>('list');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -112,9 +114,9 @@ export function LivePage() {
       </div>
 
       {attention > 0 && (
-        <ButtonLink to={`${m.base}/requests`} variant="secondary" block className="mb-4 h-auto justify-between rounded-2xl px-4 py-3 text-start">
+        <ButtonLink to={`${m.base}/requests`} variant="secondary" block className="mb-4 h-auto justify-between gap-3 rounded-2xl px-4 py-3 text-start whitespace-normal">
           <span className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
               <Inbox className="size-5" />
             </span>
             <span>
@@ -122,7 +124,7 @@ export function LivePage() {
               <span className="block text-[13px] font-normal text-muted">{t('manager.live.attentionHint')}</span>
             </span>
           </span>
-          <ChevronRight className="size-5 text-faint" />
+          <ChevronRight className="size-5 shrink-0 text-faint" />
         </ButtonLink>
       )}
 

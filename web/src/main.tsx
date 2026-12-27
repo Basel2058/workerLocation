@@ -8,8 +8,10 @@ import { App } from './App';
 import { applyLocale, initialLocale, loadLocale } from './lib/i18n';
 import { initPwa } from './lib/pwa';
 import { initErrorReporting } from './lib/report';
+import { reloadForUpdates } from './lib/updates';
 
 initErrorReporting();
+reloadForUpdates();
 initPwa();
 
 // Load the language before the first paint so Arabic and Hebrew users never see English flash by.

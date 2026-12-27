@@ -41,6 +41,12 @@ export function getShiftRow(db: DB, companyId: number, id: number): ShiftListRow
   return row;
 }
 
+/**
+ * No shift is longer than a day (see shiftRange; 25 hours when the clocks change), so one that is still running at `time`
+ * started after this. With it the database looks at the last days only, not at every shift there ever was.
+ */
+export const earliestStart = (time: string) => addMinutes(time, -26 * 60);
+
 /** Shifts overlapping [start, end). */
 export function listShifts(
   db: DB,
@@ -49,8 +55,9 @@ export function listShifts(
   end: string,
   filter: { workerId?: number; siteId?: number } = {},
 ): ShiftListRow[] {
-  const where = ['sh.company_id = ?', 'sh.starts_at < ?', 'sh.ends_at > ?'];
-  const args: unknown[] = [companyId, end, start];
+  // "+" keeps the database from picking the company's index when the worker's finds the few rows directly.
+  const where = [`${filter.workerId ? '+' : ''}sh.company_id = ?`, 'sh.starts_at > ?', 'sh.starts_at < ?', 'sh.ends_at > ?'];
+  const args: unknown[] = [companyId, earliestStart(start), end, start];
   if (filter.workerId) {
     where.push('sh.worker_id = ?');
     args.push(filter.workerId);
@@ -70,8 +77,8 @@ export function listShifts(
  */
 export function findShiftForCheckIn(db: DB, workerId: number, now: string, earlyMin: number): ShiftRow | null {
   const rows = db
-    .prepare('SELECT * FROM shifts WHERE worker_id = ? AND starts_at <= ? AND ends_at > ? ORDER BY starts_at')
-    .all(workerId, addMinutes(now, earlyMin), now) as ShiftRow[];
+    .prepare('SELECT * FROM shifts WHERE worker_id = ? AND starts_at > ? AND starts_at <= ? AND ends_at > ? ORDER BY starts_at')
+    .all(workerId, earliestStart(now), addMinutes(now, earlyMin), now) as ShiftRow[];
   if (rows.length === 0) return null;
   const t = Date.parse(now);
   return rows.reduce((a, b) => (Math.abs(Date.parse(b.starts_at) - t) < Math.abs(Date.parse(a.starts_at) - t) ? b : a));
@@ -101,8 +108,8 @@ export function shiftRange(date: string, start: string, end: string, tz: string)
 
 function overlapping(db: DB, workerId: number, startsAt: string, endsAt: string, excludeId?: number): ShiftRow | undefined {
   return db
-    .prepare('SELECT * FROM shifts WHERE worker_id = ? AND starts_at < ? AND ends_at > ? AND id IS NOT ? LIMIT 1')
-    .get(workerId, endsAt, startsAt, excludeId ?? null) as ShiftRow | undefined;
+    .prepare('SELECT * FROM shifts WHERE worker_id = ? AND starts_at > ? AND starts_at < ? AND ends_at > ? AND id IS NOT ? LIMIT 1')
+    .get(workerId, earliestStart(startsAt), endsAt, startsAt, excludeId ?? null) as ShiftRow | undefined;
 }
 
 function companyWorkers(db: DB, companyId: number, ids: number[]): UserRow[] {

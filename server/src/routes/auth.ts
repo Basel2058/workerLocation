@@ -1,13 +1,22 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { LOCALES } from '../../../shared/i18n';
+import { stripInvisible } from '../../../shared/text';
 import type { LoginResponse, MeResponse } from '../../../shared/types';
 import { getDummyHash, hashPassword, passwordProblem, verifyPassword } from '../auth/password';
-import { completeMfa, createSession, revokeSession, revokeUserSessions, SESSION_COOKIE, sessionTtlMs } from '../auth/sessions';
+import {
+  completeMfa,
+  createSession,
+  revokeSession,
+  revokeUserSessions,
+  SESSION_COOKIE,
+  sessionTtlMs,
+  setSessionCookie,
+} from '../auth/sessions';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from '../auth/totp';
 import type { CompanyRow, UserRow } from '../db/rows';
-import { actorOf, rateLimit, requireAuth } from '../http';
+import { actorOf, rateLimit, requireAuth, requireOwnDevice } from '../http';
 import { msg, tr } from '../i18n';
 import { AppError, badRequest, forbidden, unauthorized } from '../lib/errors';
 import { nowIso } from '../lib/time';
@@ -25,23 +34,33 @@ const loginSchema = z.object({
 export default async function authRoutes(app: FastifyInstance) {
   const { db, config } = app.ctx;
 
-  const setSessionCookie = (reply: FastifyReply, token: string, maxAgeMs: number) =>
-    reply.setCookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: config.cookieSecure,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: Math.floor(maxAgeMs / 1000),
-    });
-
   const companyOf = (user: UserRow) =>
     user.company_id
       ? ((db.prepare('SELECT * FROM companies WHERE id = ?').get(user.company_id) as CompanyRow | undefined) ?? null)
       : null;
 
+  /** The change history shows when the owner opened an account: once per visit, not for every page load. */
+  function recordVisit(req: FastifyRequest): void {
+    const { owner, user } = req.auth!;
+    if (!owner) return;
+    const recent = db
+      .prepare(
+        `SELECT 1 FROM audit_log WHERE id > (SELECT coalesce(max(id), 0) - 300 FROM audit_log)
+           AND action = 'user.open_account' AND actor_id = ? AND entity_id = ? AND at > ?`,
+      )
+      .get(owner.id, String(user.id), new Date(Date.now() - 30 * 60_000).toISOString());
+    if (recent) return;
+    audit(db, { ...actorOf(req), actingAs: undefined }, 'user.open_account', {
+      companyId: user.company_id,
+      entity: 'user',
+      entityId: user.id,
+      summary: msg('Entered the account of {name}', { name: user.full_name }),
+    });
+  }
+
   app.post('/api/auth/login', async (req, reply): Promise<LoginResponse> => {
     const body = loginSchema.parse(req.body);
-    const username = body.username.toLowerCase();
+    const username = stripInvisible(body.username).trim().toLowerCase();
     rateLimit(req, `login-ip:${req.ip}`, 30, 15 * 60_000);
     rateLimit(req, `login-user:${username}`, 10, 15 * 60_000);
 
@@ -98,7 +117,7 @@ export default async function authRoutes(app: FastifyInstance) {
     );
     const mfa = !!user.totp_enabled;
     const session = createSession(db, user, req.ip, req.headers['user-agent'] ?? '', mfa);
-    setSessionCookie(reply, session.token, mfa ? 10 * 60_000 : sessionTtlMs(user.role));
+    setSessionCookie(reply, config, session.token, mfa ? 10 * 60_000 : sessionTtlMs(user.role));
     if (mfa) return { needsTotp: true };
     return { user: toSessionUser(user, company) };
   });
@@ -114,11 +133,13 @@ export default async function authRoutes(app: FastifyInstance) {
     completeMfa(db, auth.session, auth.user);
     // Re-send the cookie with the full lifetime (the pending one expires in minutes).
     const token = req.cookies[SESSION_COOKIE]!;
-    setSessionCookie(reply, token, sessionTtlMs(auth.user.role));
+    setSessionCookie(reply, config, token, sessionTtlMs(auth.user.role));
     return { user: toSessionUser(auth.user, auth.company) };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
+    // Leaving someone's account does not sign the owner out.
+    if (req.auth?.owner) return { ok: true };
     if (req.auth) revokeSession(db, req.auth.session.id);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };
@@ -126,7 +147,11 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.get('/api/auth/me', async (req): Promise<MeResponse> => {
     const auth = requireAuth(req, { allowPasswordChange: true });
-    return { user: toSessionUser(auth.user, auth.company) };
+    const user = toSessionUser(auth.user, auth.company);
+    if (!auth.owner) return { user, owner: null };
+    recordVisit(req);
+    // Choosing the first password is up to the person, so it does not stop the owner.
+    return { user: { ...user, mustChangePassword: false }, owner: { id: auth.owner.id, name: auth.owner.full_name } };
   });
 
   // The language the person uses; notifications and messages to them follow it.
@@ -134,14 +159,24 @@ export default async function authRoutes(app: FastifyInstance) {
     const auth = requireAuth(req, { allowPasswordChange: true });
     const { locale } = z.object({ locale: z.enum(LOCALES) }).parse(req.body);
     db.prepare('UPDATE users SET locale = ? WHERE id = ?').run(locale, auth.user.id);
+    if (auth.owner) {
+      audit(db, actorOf(req), 'user.update', {
+        companyId: auth.user.company_id,
+        entity: 'user',
+        entityId: auth.user.id,
+        summary: msg('Updated {name}', { name: auth.user.full_name }),
+        details: { before: { locale: auth.user.locale }, changes: { locale } },
+      });
+    }
     return { ok: true };
   });
 
   app.post('/api/auth/change-password', async (req) => {
     const auth = requireAuth(req, { allowPasswordChange: true });
-    const body = z.object({ currentPassword: z.string().max(200), newPassword: z.string().max(200) }).parse(req.body);
+    const body = z.object({ currentPassword: z.string().max(200).default(''), newPassword: z.string().max(200) }).parse(req.body);
     rateLimit(req, `pwchange:${auth.user.id}`, 10, 15 * 60_000);
-    if (!(await verifyPassword(body.currentPassword, auth.user.password_hash))) {
+    // The owner sets a new password without knowing the old one, as in the owner console.
+    if (!auth.owner && !(await verifyPassword(body.currentPassword, auth.user.password_hash))) {
       throw badRequest('Your current password is not right.', 'WRONG_PASSWORD');
     }
     const problem = passwordProblem(body.newPassword, auth.user.username);
@@ -151,11 +186,11 @@ export default async function authRoutes(app: FastifyInstance) {
       'UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ?, updated_at = ? WHERE id = ?',
     ).run(await hashPassword(body.newPassword), nowIso(), nowIso(), auth.user.id);
     revokeUserSessions(db, auth.user.id, auth.session.id);
-    audit(db, actorOf(req), 'user.change_password', {
+    audit(db, actorOf(req), auth.owner ? 'user.reset_password' : 'user.change_password', {
       companyId: auth.user.company_id,
       entity: 'user',
       entityId: auth.user.id,
-      summary: msg('{name} changed their password', { name: auth.user.full_name }),
+      summary: msg(auth.owner ? 'Reset the password of {name}' : '{name} changed their password', { name: auth.user.full_name }),
     });
     return { ok: true };
   });
@@ -163,6 +198,8 @@ export default async function authRoutes(app: FastifyInstance) {
   // Two-factor sign-in (authenticator app) — offered to managers and the developer.
   app.post('/api/auth/totp/setup', async (req) => {
     const auth = requireAuth(req);
+    // It needs the person's own authenticator app; turned on by someone else, it would lock them out.
+    requireOwnDevice(auth);
     if (auth.user.role === 'worker') throw forbidden();
     if (auth.user.totp_enabled) throw badRequest('Two-step sign-in is already on.');
     const secret = generateTotpSecret();
@@ -174,6 +211,7 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post('/api/auth/totp/enable', async (req) => {
     const auth = requireAuth(req);
+    requireOwnDevice(auth);
     const { code } = z.object({ code: z.string().max(20) }).parse(req.body);
     rateLimit(req, `totp-enable:${auth.user.id}`, 10, 10 * 60_000);
     if (!auth.user.totp_secret || auth.user.totp_enabled) throw badRequest('Start the setup again.');
@@ -191,15 +229,17 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post('/api/auth/totp/disable', async (req) => {
     const auth = requireAuth(req);
-    const { password } = z.object({ password: z.string().max(200) }).parse(req.body);
+    const { password } = z.object({ password: z.string().max(200).default('') }).parse(req.body);
     rateLimit(req, `totp-disable:${auth.user.id}`, 10, 15 * 60_000);
-    if (!(await verifyPassword(password, auth.user.password_hash))) throw badRequest('Your password is not right.', 'WRONG_PASSWORD');
+    if (!auth.owner && !(await verifyPassword(password, auth.user.password_hash))) {
+      throw badRequest('Your password is not right.', 'WRONG_PASSWORD');
+    }
     db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL WHERE id = ?').run(auth.user.id);
-    audit(db, actorOf(req), 'user.totp_disable', {
+    audit(db, actorOf(req), auth.owner ? 'user.reset_2fa' : 'user.totp_disable', {
       companyId: auth.user.company_id,
       entity: 'user',
       entityId: auth.user.id,
-      summary: msg('{name} turned off two-step sign-in', { name: auth.user.full_name }),
+      summary: msg(auth.owner ? 'Turned off two-step sign-in for {name}' : '{name} turned off two-step sign-in', { name: auth.user.full_name }),
     });
     return { ok: true };
   });

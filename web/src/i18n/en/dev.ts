@@ -267,7 +267,7 @@ export const dev = {
     username: 'Username',
     usernameHint: 'Letters, numbers, dots or dashes.',
     phone: 'Phone number',
-    phoneHint: 'Managers call this number.',
+    phoneHint: 'For calls and WhatsApp. A local number is fine.',
     employeeCode: 'Employee number',
     password: 'Password',
     passwordHint: 'Leave empty to create a random one that is easy to type on a phone.',
@@ -276,6 +276,9 @@ export const dev = {
     turnedOff: 'Turned off',
     lockedLong: 'Locked after wrong passwords',
     openInDashboard: 'Open in company dashboard',
+    /** The owner uses the app inside this person's account. */
+    enterAccount: 'Enter account',
+    enterAccountOf: 'Enter {name}’s account',
     profile: 'Profile',
     saveChanges: 'Save changes',
     saved: 'Saved',
@@ -317,6 +320,9 @@ export const dev = {
     title: 'Login details',
     description: 'Shown only now. Give them to the person privately.',
     whatsapp: 'Send on WhatsApp',
+    whatsappTo: 'WhatsApp opens the chat with {phone}.',
+    /** No phone number, or its country is not known. */
+    whatsappAsks: 'There is no full phone number, so WhatsApp will ask who to send it to.',
     copyMessage: 'Copy message',
     /** What was copied ("Message copied"). */
     messageName: 'Message',
@@ -385,6 +391,8 @@ export const dev = {
     empty: 'No changes found',
     /** Role shown for changes the app made by itself. */
     system: 'system',
+    /** After who made the change: the owner made it inside this person's account. */
+    actingAs: 'in {name}’s account',
   },
   logs: {
     title: 'System log',

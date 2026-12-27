@@ -14,6 +14,7 @@ import {
   type Params,
 } from '../../../shared/i18n';
 import en, { type Messages } from '../i18n/en';
+import { openedAccountId } from './acting';
 
 export type { Locale } from '../../../shared/i18n';
 export type MsgKey = MessageKey<Messages>;
@@ -62,6 +63,8 @@ export function applyLocale(locale: Locale): void {
   const root = document.documentElement;
   root.lang = locale;
   root.dir = LOCALE_INFO[locale].dir;
+  // The language of an account the owner opened is not the owner's own choice for this device.
+  if (openedAccountId !== null) return;
   try {
     localStorage.setItem(STORAGE_KEY, locale);
   } catch {
@@ -74,7 +77,19 @@ export function applyLocale(locale: Locale): void {
  * direction: "Main St." stays "Main St." in a Hebrew line instead of turning into ".Main St".
  */
 export function isolate(text: string): string {
-  return `\u2068${text}\u2069`;
+  // The first letter decides the direction (U+2068). A text put together before, like "8:45 – 16:00", has its letters and
+  // numbers inside marks of their own, where the browser does not look: it would be shown the wrong way round, the end
+  // first. Such a text is in the app's language, so it gets that direction (U+2067, right-to-left).
+  const composed = /[\u2066-\u2068]/.test(text);
+  return `${composed ? '\u2067' : '\u2068'}${text}\u2069`;
+}
+
+/**
+ * A message for outside the app (WhatsApp, the clipboard), in a given language: without the invisible direction marks
+ * of translate(). Copied along with a password or a link, they would break it.
+ */
+export function translatePlain(locale: Locale, key: MsgKey, params?: Params): string {
+  return formatMessage(locale, { primary: catalogs[locale], fallback: catalogs.en! }, key, params);
 }
 
 /** A message in a given language (its catalog must be loaded). */
@@ -84,7 +99,7 @@ export function translate(locale: Locale, key: MsgKey, params?: Params): string 
     params && LOCALE_INFO[locale].dir === 'rtl'
       ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && v ? isolate(v) : v]))
       : params;
-  return formatMessage(locale, { primary: catalogs[locale], fallback: catalogs.en! }, key, values);
+  return translatePlain(locale, key, values);
 }
 
 /**

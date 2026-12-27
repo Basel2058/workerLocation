@@ -31,4 +31,8 @@ export const auth: Translation<typeof en> = {
     submit: 'שמירה והמשך',
     signOut: 'התנתקות',
   },
+  unreachable: {
+    title: 'אין חיבור',
+    subtitle: 'יש לבדוק את החיבור לאינטרנט. האפליקציה תיפתח מעצמה ברגע שהחיבור לשרת יחזור.',
+  },
 };

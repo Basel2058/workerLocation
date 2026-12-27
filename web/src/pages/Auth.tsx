@@ -1,5 +1,5 @@
-import { Eye, EyeOff, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import { Eye, EyeOff, KeyRound, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { LanguageButton } from '../components/LanguagePicker';
 import { LogoMark } from '../components/Logo';
 import { Button, Field, Input } from '../components/ui';
@@ -15,7 +15,7 @@ function AuthLayout({ children, title, subtitle }: { children: ReactNode; title:
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60rem_30rem_at_50%_-10%,color-mix(in_oklab,var(--color-brand)_14%,transparent),transparent)]"
       />
-      <LanguageButton className="safe-top absolute end-4 top-4" />
+      <LanguageButton className="absolute end-4 top-[max(env(safe-area-inset-top),16px)]" />
       <div className="animate-fade-up w-full max-w-[380px]">
         <div className="mb-8 flex flex-col items-center text-center">
           <LogoMark size={52} className="drop-shadow-sm" />
@@ -157,8 +157,12 @@ export function CodePage() {
   );
 }
 
-/** Password change form, used when a temporary password must be replaced and from account settings. */
+/**
+ * Password change form, used when a temporary password must be replaced and from account settings. In an account the
+ * owner opened it does not ask for the old password, which the owner does not know.
+ */
 export function ChangePasswordForm({ onDone, submitLabel }: { onDone: () => void; submitLabel?: string }) {
+  const { owner } = useAuth();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -181,9 +185,11 @@ export function ChangePasswordForm({ onDone, submitLabel }: { onDone: () => void
   };
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label={t('auth.changePassword.current')} htmlFor="pw-current">
-        <PasswordInput id="pw-current" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-      </Field>
+      {!owner && (
+        <Field label={t('auth.changePassword.current')} htmlFor="pw-current">
+          <PasswordInput id="pw-current" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </Field>
+      )}
       <Field label={t('auth.changePassword.new')} htmlFor="pw-new" hint={t('auth.changePassword.newHint')}>
         <PasswordInput id="pw-new" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
       </Field>
@@ -202,7 +208,7 @@ export function ChangePasswordForm({ onDone, submitLabel }: { onDone: () => void
         block
         icon={KeyRound}
         loading={busy}
-        disabled={!current || next.length < 8 || next !== repeat}
+        disabled={(!owner && !current) || next.length < 8 || next !== repeat}
       >
         {submitLabel ?? t('auth.changePassword.submit')}
       </Button>
@@ -217,6 +223,38 @@ export function ForcePasswordChangePage() {
       <ChangePasswordForm onDone={() => void refresh()} submitLabel={t('auth.forceChange.submit')} />
       <Button variant="ghost" block className="mt-3" onClick={() => void logout()}>
         {t('auth.forceChange.signOut')}
+      </Button>
+    </AuthLayout>
+  );
+}
+
+/** The app started but the server did not answer. It keeps trying, so it opens by itself when the connection is back. */
+export function UnreachablePage() {
+  const { refresh } = useAuth();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const retry = () => void refresh();
+    const id = setInterval(retry, 8_000);
+    window.addEventListener('online', retry);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('online', retry);
+    };
+  }, [refresh]);
+  return (
+    <AuthLayout title={t('auth.unreachable.title')} subtitle={t('auth.unreachable.subtitle')}>
+      <Button
+        variant="brand"
+        size="lg"
+        block
+        icon={RefreshCw}
+        loading={busy}
+        onClick={() => {
+          setBusy(true);
+          void refresh().finally(() => setBusy(false));
+        }}
+      >
+        {t('common.tryAgain')}
       </Button>
     </AuthLayout>
   );

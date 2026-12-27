@@ -30,7 +30,7 @@ import {
   updateEntry,
   voidEntry,
 } from '../services/entries';
-import { getLive } from '../services/live';
+import { getLiveBoard } from '../services/live';
 import { latestPresenceByWorker, requestPresence } from '../services/presence';
 import { getReviewQueue, pendingReviewCount, resolveSecurityEvent } from '../services/reviews';
 import { copyWeek, createShifts, deleteShift, getShiftRow, listShifts, toShift, updateShift } from '../services/shifts';
@@ -71,7 +71,7 @@ export default async function managerRoutes(app: FastifyInstance) {
   app.get('/api/m/live', async (req): Promise<LiveResponse> => {
     const { company } = companyScope(req);
     const { siteId } = z.object({ siteId: z.coerce.number().int().positive().optional() }).parse(req.query);
-    return getLive(db, company, { siteId });
+    return getLiveBoard(db, company, siteId);
   });
 
   app.get('/api/m/team', async (req): Promise<TeamMember[]> => {
@@ -100,9 +100,11 @@ export default async function managerRoutes(app: FastifyInstance) {
     }>;
     const lastEntries = db
       .prepare(
-        `SELECT e.worker_id, e.clock_in_at, e.clock_out_at, s.name AS site_name FROM time_entries e
+        `SELECT e.worker_id, e.clock_in_at, e.clock_out_at, s.name AS site_name FROM users u
+         CROSS JOIN time_entries e ON e.id = (
+           SELECT id FROM time_entries WHERE worker_id = u.id AND status <> 'void' ORDER BY clock_in_at DESC LIMIT 1)
          LEFT JOIN sites s ON s.id = e.site_id
-         WHERE e.id IN (SELECT max(id) FROM time_entries WHERE company_id = ? AND status <> 'void' GROUP BY worker_id)`,
+         WHERE u.company_id = ? AND u.role = 'worker'`,
       )
       .all(company.id) as Array<{ worker_id: number; clock_in_at: string; clock_out_at: string | null; site_name: string | null }>;
     return rows.map((r) => {
@@ -360,6 +362,7 @@ export interface AuditRow {
   actor_id: number | null;
   actor_name: string;
   actor_role: string;
+  acting_as: string | null;
   company_id: number | null;
   company_name: string | null;
   action: string;
@@ -384,6 +387,7 @@ export function pageAudit(rows: AuditRow[], limit: number): Paged<AuditEntry> {
     actorId: r.actor_id,
     actorName: r.actor_role === 'system' ? (SYSTEM_ACTOR_NAMES[r.actor_name]?.() ?? r.actor_name) : r.actor_name,
     actorRole: r.actor_role,
+    actingAs: r.acting_as,
     companyId: r.company_id,
     companyName: r.company_name,
     action: r.action,

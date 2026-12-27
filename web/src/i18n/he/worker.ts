@@ -55,6 +55,15 @@ export const worker: Translation<typeof en> = {
       confirm: 'כן, אישור המיקום שלי',
     },
   },
+  byHand: {
+    titleIn: 'רישום כניסה ידני עבור {name}',
+    titleOut: 'רישום יציאה ידני עבור {name}',
+    body: 'הרישום נספר מעכשיו ונשמר כהוספה ידנית, עם השם שלך. הטלפון, המיקום והתמונה לא נבדקים.',
+    reasonPlaceholder: 'לדוגמה: הטלפון התקלקל',
+    doneIn: 'נרשמה כניסה עבור {name}',
+    doneOut: 'נרשמה יציאה עבור {name}',
+    hint: 'נשמר כהוספה ידנית, עם השם שלך.',
+  },
   device: {
     settingUp: 'מגדירים את הטלפון הזה…',
     onlyOnce: 'זה קורה רק פעם אחת.',

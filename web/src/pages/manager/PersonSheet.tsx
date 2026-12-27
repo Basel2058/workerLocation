@@ -63,6 +63,7 @@ export function PersonSheet({
 
   const site = row?.shift ? sites.find((s) => s.id === row.shift!.siteId) : sites.find((s) => s.name === row?.entry?.siteName);
   const badge = row ? statusBadge(row, tz) : null;
+  const whatsapp = row ? whatsappHref(row.worker.phone, tz) : null;
 
   return (
     <>
@@ -83,11 +84,13 @@ export function PersonSheet({
             </div>
 
             {row.worker.phone ? (
-              <div className="mt-5 grid grid-cols-[1fr_auto_auto] gap-2">
-                <ButtonAnchor href={telHref(row.worker.phone)} variant="success" size="lg" icon={Phone}>
+              <div className="mt-5 flex gap-2">
+                <ButtonAnchor href={telHref(row.worker.phone)} variant="success" size="lg" icon={Phone} className="min-w-0 flex-1">
                   {tRich('manager.shared.callPhone', { phone: <Ltr>{row.worker.phone}</Ltr> })}
                 </ButtonAnchor>
-                <ButtonAnchor href={whatsappHref(row.worker.phone)} target="_blank" rel="noreferrer" variant="secondary" size="lg" icon={MessageCircle} aria-label="WhatsApp" className="px-3.5" />
+                {whatsapp && (
+                  <ButtonAnchor href={whatsapp} target="_blank" rel="noreferrer" variant="secondary" size="lg" icon={MessageCircle} aria-label="WhatsApp" className="px-3.5" />
+                )}
                 <ButtonAnchor href={smsHref(row.worker.phone)} variant="secondary" size="lg" icon={MessageSquareText} aria-label={t('manager.person.textMessage')} className="px-3.5" />
               </div>
             ) : (

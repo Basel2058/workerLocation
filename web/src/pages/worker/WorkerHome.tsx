@@ -9,7 +9,9 @@ import { useAuth, useUser } from '../../lib/auth';
 import { fmtDay, fmtDuration, fmtFullDate, fmtTime, greeting } from '../../lib/format';
 import { useNow } from '../../lib/hooks';
 import { t } from '../../lib/i18n';
+import { ByHandDialog } from './ByHandDialog';
 import { PunchFlow, type PunchKind } from './PunchFlow';
+import type { DeviceInfo } from './useDevice';
 import { useWorker } from './WorkerApp';
 
 export function useWorkerHome(keyId: string | null) {
@@ -23,7 +25,7 @@ export function useWorkerHome(keyId: string | null) {
 export function WorkerHome() {
   const user = useUser();
   const { device } = useWorker();
-  const home = useWorkerHome(device.keyId);
+  const home = useWorkerHome(device?.keyId ?? null);
   const qc = useQueryClient();
   const now = useNow(15_000);
   const [flow, setFlow] = useState<{ kind: PunchKind; presenceId?: number } | null>(null);
@@ -43,7 +45,7 @@ export function WorkerHome() {
 
   const data = home.data;
   const open = data?.openEntry ?? null;
-  const ready = device.state === 'active';
+  const ready = device ? device.state === 'active' : !!data?.byHand;
   const firstName = user.fullName.split(' ')[0] ?? user.fullName;
 
   return (
@@ -71,11 +73,11 @@ export function WorkerHome() {
           <PresenceBanner
             expiresAt={data.presenceCheck.expiresAt}
             now={now}
-            onConfirm={() => setFlow({ kind: 'presence', presenceId: data.presenceCheck!.id })}
+            onConfirm={device ? () => setFlow({ kind: 'presence', presenceId: data.presenceCheck!.id }) : undefined}
           />
         )}
 
-        <DeviceNotice />
+        {device ? <DeviceNotice device={device} /> : data?.device.status === 'pending' && <PendingPhone />}
 
         <Card className="overflow-hidden">
           <div className="px-5 pt-5">
@@ -107,7 +109,11 @@ export function WorkerHome() {
             />
             <p className="mt-5 flex items-center gap-1.5 text-center text-xs text-faint">
               <Fingerprint className="size-3.5" aria-hidden />
-              {data?.selfieMode === 'off' ? t('worker.home.locationChecked') : t('worker.home.locationAndPhotoChecked')}
+              {!device
+                ? t('worker.byHand.hint')
+                : data?.selfieMode === 'off'
+                  ? t('worker.home.locationChecked')
+                  : t('worker.home.locationAndPhotoChecked')}
             </p>
           </div>
         </Card>
@@ -139,7 +145,8 @@ export function WorkerHome() {
         )}
       </div>
 
-      {flow && data && (
+      {flow && data?.byHand && flow.kind !== 'presence' && <ByHandDialog kind={flow.kind} options={data.byHand} onClose={closeFlow} />}
+      {flow && data && device && (
         <PunchFlow
           kind={flow.kind}
           presenceId={flow.presenceId}
@@ -235,7 +242,8 @@ function TodayCard({ shifts, tz }: { shifts: WorkerShift[]; tz: string }) {
   );
 }
 
-function PresenceBanner({ expiresAt, now, onConfirm }: { expiresAt: string; now: number; onConfirm: () => void }) {
+/** `onConfirm` is missing in an account the owner opened: only the worker's own phone can confirm. */
+function PresenceBanner({ expiresAt, now, onConfirm }: { expiresAt: string; now: number; onConfirm?: () => void }) {
   const left = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 60_000));
   return (
     <div className="animate-fade-up rounded-2xl bg-amber-400 p-4 text-amber-950 shadow-card">
@@ -246,15 +254,24 @@ function PresenceBanner({ expiresAt, now, onConfirm }: { expiresAt: string; now:
           <p className="text-sm opacity-80">{t('worker.home.presence.within', { count: left })}</p>
         </div>
       </div>
-      <Button variant="ink" block className="mt-3" onClick={onConfirm}>
-        {t('worker.home.presence.confirm')}
-      </Button>
+      {onConfirm && (
+        <Button variant="ink" block className="mt-3" onClick={onConfirm}>
+          {t('worker.home.presence.confirm')}
+        </Button>
+      )}
     </div>
   );
 }
 
-function DeviceNotice() {
-  const { device } = useWorker();
+function PendingPhone() {
+  return (
+    <Notice tone="amber" icon={Smartphone} title={t('worker.device.pendingTitle')}>
+      {t('worker.device.pendingBody')}
+    </Notice>
+  );
+}
+
+function DeviceNotice({ device }: { device: DeviceInfo }) {
   const { logout } = useAuth();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -275,11 +292,7 @@ function DeviceNotice() {
         </Notice>
       );
     case 'pending':
-      return (
-        <Notice tone="amber" icon={Smartphone} title={t('worker.device.pendingTitle')}>
-          {t('worker.device.pendingBody')}
-        </Notice>
-      );
+      return <PendingPhone />;
     case 'revoked':
     case 'rejected':
       return (

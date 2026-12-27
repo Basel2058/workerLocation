@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarDays, Clock3, Inbox, MapPinned, Users } from 'lucide
 import { Route, Routes } from 'react-router';
 import type { ManagerOverview } from '../../../../shared/types';
 import { AppShell } from '../../components/AppShell';
+import { OpenedAccountBar } from '../../components/OpenedAccount';
 import { ButtonLink, ErrorBox, PageLoader } from '../../components/ui';
 import { get } from '../../lib/api';
 import { useUser } from '../../lib/auth';
@@ -56,7 +57,10 @@ export default function ManagerApp({ base, companyId }: { base: string; companyI
         {t('manager.shell.backToConsole')}
       </ButtonLink>
     </div>
-  ) : null;
+  ) : (
+    // Below the top bar on phones (56px and its border), at the very top on larger screens.
+    <OpenedAccountBar className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-20 lg:top-0" />
+  );
 
   return (
     <ManagerProvider value={value}>

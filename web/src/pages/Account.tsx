@@ -4,7 +4,7 @@ import { Dialog } from '../components/Dialog';
 import { LanguageSelect } from '../components/LanguagePicker';
 import { NotificationsSwitch } from '../components/Notifications';
 import { useToast } from '../components/Toast';
-import { Avatar, Badge, Button, Card, CardHeader, Field, Input, Kv, Ltr, PageHeader } from '../components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, ErrorBox, Field, Input, Kv, Ltr, PageHeader } from '../components/ui';
 import { errorMessage, post } from '../lib/api';
 import { useAuth, useUser } from '../lib/auth';
 import { t, tRich } from '../lib/i18n';
@@ -19,7 +19,7 @@ interface TotpSetup {
 /** Account settings for managers and the developer. */
 export function AccountPage() {
   const user = useUser();
-  const { logout, refresh } = useAuth();
+  const { owner, logout, refresh } = useAuth();
   const toast = useToast();
   const [pwOpen, setPwOpen] = useState(false);
   const [setup, setSetup] = useState<TotpSetup | null>(null);
@@ -111,6 +111,9 @@ export function AccountPage() {
                     {t('dev.account.turnOff')}
                   </Button>
                 </span>
+              ) : owner ? (
+                // Needs the person's own authenticator app.
+                <Badge>{t('common.off')}</Badge>
               ) : (
                 <Button size="sm" variant="brand" icon={ShieldCheck} loading={busy && !setup} onClick={() => void startSetup()}>
                   {t('dev.account.turnOn')}
@@ -126,14 +129,17 @@ export function AccountPage() {
           </Field>
         </Card>
 
-        <Card className="p-5">
-          <NotificationsSwitch
-            description={user.role === 'developer' ? t('dev.account.notificationsOwner') : t('dev.account.notificationsManager')}
-          />
-        </Card>
+        {/* It switches this browser's notifications, which in an opened account is the owner's. */}
+        {!owner && (
+          <Card className="p-5">
+            <NotificationsSwitch
+              description={user.role === 'developer' ? t('dev.account.notificationsOwner') : t('dev.account.notificationsManager')}
+            />
+          </Card>
+        )}
 
-        <Button block size="lg" variant="dangerSoft" icon={LogOut} onClick={() => void logout()}>
-          {t('dev.account.signOut')}
+        <Button block size="lg" variant={owner ? 'secondary' : 'dangerSoft'} icon={LogOut} onClick={() => void logout()}>
+          {owner ? t('ui.opened.leave') : t('dev.account.signOut')}
         </Button>
       </div>
 
@@ -195,15 +201,19 @@ export function AccountPage() {
             <Button variant="ghost" onClick={() => setDisableOpen(false)}>
               {t('common.cancel')}
             </Button>
-            <Button variant="danger" loading={busy} disabled={!password} onClick={() => void disable()}>
+            <Button variant="danger" loading={busy} disabled={!owner && !password} onClick={() => void disable()}>
               {t('dev.account.turnOff')}
             </Button>
           </>
         }
       >
-        <Field label={t('dev.account.yourPassword')} error={error}>
-          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-        </Field>
+        {owner ? (
+          error && <ErrorBox error={new Error(error)} />
+        ) : (
+          <Field label={t('dev.account.yourPassword')} error={error}>
+            <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          </Field>
+        )}
       </Dialog>
     </div>
   );

@@ -25,6 +25,8 @@ export interface SessionUser {
 
 export interface MeResponse {
   user: SessionUser;
+  /** Set when the app owner has opened this person's account: who is really using it. */
+  owner: { id: number; name: string } | null;
 }
 
 export interface LoginResponse {
@@ -146,6 +148,8 @@ export interface UserRecord {
   role: Role;
   companyId: number | null;
   companyName: string | null;
+  /** The company's time zone (null for owners); it also tells which country a local phone number belongs to. */
+  timezone: string | null;
   username: string;
   fullName: string;
   phone: string;
@@ -380,6 +384,8 @@ export interface WorkerHome {
   presenceCheck: PresenceCheck | null;
   notices: string[];
   selfieMode: SelfieMode;
+  /** Only when the app owner has opened this account: where they can check the worker in by hand. */
+  byHand: { sites: Array<{ id: number; name: string }>; siteId: number | null } | null;
 }
 
 export interface WorkerHistoryDay {
@@ -561,6 +567,8 @@ export interface AuditEntry {
   actorId: number | null;
   actorName: string;
   actorRole: string;
+  /** The person whose account the owner had opened when making this change. */
+  actingAs: string | null;
   companyId: number | null;
   companyName: string | null;
   action: string;

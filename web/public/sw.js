@@ -1,6 +1,19 @@
 // OnSite service worker: offline app shell, cached static files and push notifications.
 // API calls are never cached — check-ins always need a live connection to the server.
-const CACHE = 'onsite-v1';
+const CACHE = 'onsite-v2';
+
+const isHtml = (res) => (res.headers.get('content-type') ?? '').startsWith('text/html');
+
+/** Keeps a copy for later, without holding up the answer or failing it when the phone's storage is full. */
+function save(event, key, res) {
+  const copy = res.clone();
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.put(key, copy))
+      .catch(() => undefined),
+  );
+}
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -25,8 +38,8 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const res = await fetch(req);
-          const cache = await caches.open(CACHE);
-          cache.put('/', res.clone());
+          // Only the app itself: a saved error page would show up instead of the app when offline.
+          if (res.ok && isHtml(res)) save(event, '/', res);
           return res;
         } catch {
           return (await caches.match('/')) ?? Response.error();
@@ -39,10 +52,13 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(
       (async () => {
-        const cached = await caches.match(req);
+        const cached = await caches.match(req).catch(() => undefined);
         if (cached) return cached;
-        const res = await fetch(req);
-        if (res.ok) (await caches.open(CACHE)).put(req, res.clone());
+        let res = await fetch(req);
+        // A page instead of a script: the file was not there (yet), during an update. Ask again, past the browser's own
+        // copy, and never save it: the app would stay broken.
+        if (isHtml(res)) res = await fetch(req, { cache: 'reload' });
+        if (res.ok && !isHtml(res)) save(event, req, res);
         return res;
       })(),
     );

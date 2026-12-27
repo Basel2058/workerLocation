@@ -1,5 +1,5 @@
 import type { SessionUser, UserRecord } from '../../../shared/types';
-import type { DB } from '../db';
+import { contains, type DB } from '../db';
 import type { CompanyRow, UserRow } from '../db/rows';
 import { notFound } from '../lib/errors';
 import { nowIso } from '../lib/time';
@@ -28,6 +28,7 @@ export function toSessionUser(user: UserRow, company: CompanyRow | null): Sessio
 
 interface UserListRow extends UserRow {
   company_name: string | null;
+  company_timezone: string | null;
   device_id: number | null;
   device_label: string | null;
   device_last_used_at: string | null;
@@ -35,7 +36,7 @@ interface UserListRow extends UserRow {
 }
 
 const USER_LIST_SQL = `
-  SELECT u.*, c.name AS company_name,
+  SELECT u.*, c.name AS company_name, c.timezone AS company_timezone,
     d.id AS device_id, d.label AS device_label, d.last_used_at AS device_last_used_at,
     (SELECT count(*) FROM devices p WHERE p.user_id = u.id AND p.status = 'pending') AS pending_devices
   FROM users u
@@ -48,6 +49,7 @@ function toUserRecord(row: UserListRow): UserRecord {
     role: row.role,
     companyId: row.company_id,
     companyName: row.company_name,
+    timezone: row.company_timezone,
     username: row.username,
     fullName: row.full_name,
     phone: row.phone,
@@ -89,9 +91,9 @@ export function listUserRecords(
     args.push(filter.role);
   }
   if (filter.q) {
-    where.push("(u.full_name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\' OR u.phone LIKE ? ESCAPE '\\' OR u.employee_code LIKE ? ESCAPE '\\')");
-    const like = `%${filter.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    args.push(like, like, like, like);
+    const match = contains(['u.full_name', 'u.username', 'u.phone', 'u.employee_code'], filter.q);
+    where.push(match.sql);
+    args.push(...match.args);
   }
   if (!filter.includeInactive) where.push('u.active = 1');
   const sql = `${USER_LIST_SQL} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}

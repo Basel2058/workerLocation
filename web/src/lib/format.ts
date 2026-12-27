@@ -1,3 +1,4 @@
+import { cleanPhone, internationalDigits, knowsCountry } from '../../../shared/phone';
 import { getIntlLocale, t } from './i18n';
 
 // Formatting helpers. Times are always shown in the company's time zone (the workplace clock),
@@ -159,10 +160,24 @@ export function fmtUptime(sec: number): string {
   return fmtDuration(Math.floor(sec / 60));
 }
 
-const digits = (phone: string) => phone.replace(/[^\d+]/g, '');
+const digits = (phone: string) => cleanPhone(phone).replace(/[^\d+]/g, '');
 export const telHref = (phone: string) => `tel:${digits(phone)}`;
 export const smsHref = (phone: string) => `sms:${digits(phone)}`;
-export const whatsappHref = (phone: string) => `https://wa.me/${digits(phone).replace(/^\+/, '').replace(/^00/, '')}`;
+
+/**
+ * The number the way WhatsApp needs it, "972526037363"; null when it cannot be known. A local number ("052-603-7363")
+ * gets the country of `timeZone` (its company's) or, where that says nothing, the country this device is in.
+ */
+export function whatsappNumber(phone: string, timeZone: string | null): string | null {
+  return internationalDigits(phone, knowsCountry(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+/** Opens a WhatsApp chat, with `text` ready to send. Without a usable number WhatsApp asks who should get the text. */
+export function whatsappHref(phone: string, timeZone: string | null, text?: string): string | null {
+  const number = whatsappNumber(phone, timeZone);
+  if (!number && !text) return null;
+  return `https://wa.me/${number ?? ''}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
 
 /** 'YYYY-MM-DDTHH:mm' in the zone, for <input type="datetime-local">. */
 export function toLocalInput(iso: string, tz: string): string {

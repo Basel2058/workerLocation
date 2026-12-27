@@ -10,18 +10,18 @@ import type {
   WorkerHome,
   WorkerShift,
 } from '../../../shared/types';
-import type { CompanyRow, EntryRow } from '../db/rows';
-import { idParam, rateLimit, requireAuth, requireRole } from '../http';
+import type { CompanyRow, EntryRow, SiteRow } from '../db/rows';
+import { actorOf, idParam, rateLimit, requireAuth, requireOwnDevice, requireRole } from '../http';
 import { msg, tr } from '../i18n';
-import { badRequest } from '../lib/errors';
+import { badRequest, conflict, forbidden } from '../lib/errors';
 import { addDays, dayRange, dateSpanRange, isValidDate, localDate, nowIso, todayLocal, weekStart } from '../lib/time';
 import { createChallenge } from '../services/challenges';
-import { companySettings } from '../services/companies';
+import { companySettings, listSites } from '../services/companies';
 import { deviceKeyState, registerDevice } from '../services/devices';
-import { closeStaleEntries, entryMinutes, lateMinutes, openEntry } from '../services/entries';
+import { closeStaleEntries, createManualEntry, entryMinutes, lateMinutes, openEntry, updateEntry } from '../services/entries';
 import { pendingPresence, presenceChallenge, submitPresence } from '../services/presence';
 import { issuePunchChallenge, submitPunch, type PunchContext } from '../services/punch';
-import { listShifts, type ShiftListRow } from '../services/shifts';
+import { findShiftForCheckIn, listShifts, type ShiftListRow } from '../services/shifts';
 
 export const DEVICE_COOKIE = 'onsite_dk';
 
@@ -44,6 +44,13 @@ function workerContext(req: FastifyRequest): PunchContext {
   };
 }
 
+/** Registering a phone and signing a check-in: only on the worker's own phone, never in an account the owner opened. */
+function ownPhoneContext(req: FastifyRequest): PunchContext {
+  const ctx = workerContext(req);
+  requireOwnDevice(req.auth!);
+  return ctx;
+}
+
 function headerKeyId(req: FastifyRequest): string | null {
   const raw = req.headers['x-device-key'];
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -61,8 +68,8 @@ export default async function workerRoutes(app: FastifyInstance) {
   function workerShifts(company: CompanyRow, workerId: number, start: string, end: string, now: string): WorkerShift[] {
     const shifts = listShifts(db, company.id, start, end, { workerId });
     const entries = db
-      .prepare("SELECT * FROM time_entries WHERE worker_id = ? AND status <> 'void' AND shift_id IS NOT NULL AND clock_in_at < ?")
-      .all(workerId, end) as EntryRow[];
+      .prepare("SELECT * FROM time_entries WHERE +worker_id = ? AND status <> 'void' AND shift_id IN (SELECT value FROM json_each(?))")
+      .all(workerId, JSON.stringify(shifts.map((s) => s.id))) as EntryRow[];
     return shifts.map((s: ShiftListRow) => {
       const linked = entries.filter((e) => e.shift_id === s.id);
       const worked = linked.reduce((sum, e) => sum + (entryMinutes(e) ?? 0), 0);
@@ -87,17 +94,35 @@ export default async function workerRoutes(app: FastifyInstance) {
     });
   }
 
+  /** The phone on the worker's home screen: the one asking, or their registered one when the owner is looking. */
+  function homeDevice(userId: number, keyId: string | null, ownerLooking: boolean): WorkerHome['device'] {
+    if (ownerLooking) {
+      const row = db
+        .prepare("SELECT status, label FROM devices WHERE user_id = ? AND status IN ('active', 'pending') ORDER BY status = 'active' DESC, id DESC LIMIT 1")
+        .get(userId) as { status: 'active' | 'pending'; label: string } | undefined;
+      return row ?? { status: 'none', label: null };
+    }
+    const state = keyId ? deviceKeyState(db, userId, keyId) : 'unknown';
+    const row = keyId
+      ? (db.prepare('SELECT label FROM devices WHERE key_id = ? AND user_id = ?').get(keyId, userId) as { label: string } | undefined)
+      : undefined;
+    return { status: state === 'unknown' || state === 'other_user' ? 'none' : state, label: row?.label ?? null };
+  }
+
+  /** Where the owner can check this worker in by hand; the workplace of the current shift is suggested. */
+  function byHandOptions(company: CompanyRow, userId: number, now: string): WorkerHome['byHand'] {
+    const sites = listSites(db, company.id, true).map((s: SiteRow) => ({ id: s.id, name: s.name }));
+    const shift = findShiftForCheckIn(db, userId, now, companySettings(company).earlyCheckInMin);
+    const suggested = sites.find((s) => s.id === shift?.site_id) ?? (sites.length === 1 ? sites[0] : undefined);
+    return { sites, siteId: suggested?.id ?? null };
+  }
+
   app.get('/api/worker/home', async (req): Promise<WorkerHome> => {
     const { user, company } = workerContext(req);
+    const ownerLooking = !!req.auth!.owner;
     const tz = company.timezone;
     const now = nowIso();
     closeStaleEntries(db, now, { workerId: user.id });
-
-    const keyId = headerKeyId(req);
-    const state = keyId ? deviceKeyState(db, user.id, keyId) : 'unknown';
-    const deviceRow = keyId
-      ? (db.prepare('SELECT label FROM devices WHERE key_id = ? AND user_id = ?').get(keyId, user.id) as { label: string } | undefined)
-      : undefined;
 
     const open = openEntry(db, user.id);
     let openEntryInfo: WorkerHome['openEntry'] = null;
@@ -136,7 +161,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     const rejected = db
       .prepare(
         `SELECT type, at FROM punches WHERE worker_id = ? AND review_status = 'rejected' AND reviewed_at >= ?
-         ORDER BY at DESC LIMIT 3`,
+         ORDER BY +at DESC LIMIT 3`,
       )
       .all(user.id, new Date(Date.now() - 3 * 86_400_000).toISOString()) as Array<{ type: string; at: string }>;
     for (const r of rejected) {
@@ -151,10 +176,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       serverTime: now,
       timezone: tz,
       companyName: company.name,
-      device: {
-        status: state === 'unknown' || state === 'other_user' ? 'none' : state,
-        label: deviceRow?.label ?? null,
-      },
+      device: homeDevice(user.id, headerKeyId(req), ownerLooking),
       openEntry: openEntryInfo,
       todayShifts,
       nextShift,
@@ -162,7 +184,41 @@ export default async function workerRoutes(app: FastifyInstance) {
       presenceCheck: pendingPresence(db, user.id),
       notices,
       selfieMode: companySettings(company).selfieMode,
+      byHand: ownerLooking ? byHandOptions(company, user.id, now) : null,
     };
+  });
+
+  /**
+   * The owner checks the worker in or out from the worker's account. The owner is not at the workplace, so there is no
+   * location, photo or phone signature to pretend: it is recorded as attendance added by hand, by the owner.
+   */
+  app.post('/api/worker/by-hand', async (req) => {
+    const { user, company } = workerContext(req);
+    if (!req.auth!.owner) throw forbidden();
+    const body = z
+      .object({
+        type: z.enum(['in', 'out']),
+        siteId: z.number().int().positive().optional(),
+        reason: z.string().trim().min(3, 'Please write a short reason.').max(500),
+      })
+      .parse(req.body);
+    const now = nowIso();
+    closeStaleEntries(db, now, { workerId: user.id });
+    const open = openEntry(db, user.id);
+    if (body.type === 'in') {
+      if (!body.siteId) throw badRequest('Choose a workplace.');
+      createManualEntry(db, actorOf(req), company, {
+        workerId: user.id,
+        siteId: body.siteId,
+        clockInAt: now,
+        clockOutAt: null,
+        reason: body.reason,
+      });
+    } else {
+      if (!open) throw conflict(tr('{name} is not checked in right now.', { name: user.full_name }), 'NOT_IN');
+      updateEntry(db, actorOf(req), company, open.id, { clockOutAt: now, reason: body.reason });
+    }
+    return { ok: true };
   });
 
   app.get('/api/worker/shifts', async (req): Promise<WorkerShift[]> => {
@@ -220,14 +276,14 @@ export default async function workerRoutes(app: FastifyInstance) {
   // --- Phone registration -------------------------------------------------------------------
 
   app.post('/api/device/challenge', async (req) => {
-    const { user } = workerContext(req);
+    const { user } = ownPhoneContext(req);
     rateLimit(req, `device-challenge:${user.id}`, 20, 60 * 60_000);
     const challenge = createChallenge(db, { userId: user.id, deviceId: null, purpose: 'device' });
     return { nonce: challenge.nonce, expiresAt: challenge.expires_at };
   });
 
   app.post('/api/device/register', async (req, reply): Promise<DeviceRegistrationResult> => {
-    const ctx = workerContext(req);
+    const ctx = ownPhoneContext(req);
     rateLimit(req, `device-register:${ctx.user.id}`, 10, 24 * 60 * 60_000);
     const envelope = envelopeSchema.parse(req.body) as SignedEnvelope;
     const remembered = req.cookies[DEVICE_COOKIE];
@@ -267,14 +323,14 @@ export default async function workerRoutes(app: FastifyInstance) {
   // --- Check in / out ------------------------------------------------------------------------
 
   app.post('/api/punch/challenge', async (req): Promise<PunchChallenge> => {
-    const ctx = workerContext(req);
+    const ctx = ownPhoneContext(req);
     const body = z.object({ type: z.enum(['in', 'out']), keyId: keyIdSchema }).parse(req.body);
     rateLimit(req, `punch-challenge:${ctx.user.id}`, 60, 60 * 60_000);
     return issuePunchChallenge(ctx, body.type, body.keyId);
   });
 
   app.post('/api/punch', { bodyLimit: 2_000_000 }, async (req): Promise<PunchOutcome> => {
-    const ctx = workerContext(req);
+    const ctx = ownPhoneContext(req);
     rateLimit(req, `punch:${ctx.user.id}`, 30, 60 * 60_000);
     const outcome = submitPunch(ctx, envelopeSchema.parse(req.body) as SignedEnvelope);
     if (outcome.result === 'review') {
@@ -292,14 +348,14 @@ export default async function workerRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/presence/:id/challenge', async (req): Promise<PunchChallenge> => {
-    const ctx = workerContext(req);
+    const ctx = ownPhoneContext(req);
     const { keyId } = z.object({ keyId: keyIdSchema }).parse(req.body);
     rateLimit(req, `presence-challenge:${ctx.user.id}`, 30, 60 * 60_000);
     return presenceChallenge(ctx, idParam((req.params as { id: string }).id), keyId);
   });
 
   app.post('/api/presence/:id', { bodyLimit: 2_000_000 }, async (req): Promise<PresenceOutcome> => {
-    const ctx = workerContext(req);
+    const ctx = ownPhoneContext(req);
     rateLimit(req, `presence:${ctx.user.id}`, 20, 60 * 60_000);
     const envelope = envelopeSchema.parse(req.body) as SignedEnvelope;
     const outcome = submitPresence(ctx, push, envelope);
@@ -310,6 +366,8 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   app.post('/api/push/subscribe', async (req) => {
     const auth = requireAuth(req);
+    // It would send the person's notifications to the owner's browser.
+    requireOwnDevice(auth);
     const body = z
       .object({
         endpoint: z.string().url().max(1000).refine((u) => u.startsWith('https://'), 'Must be https'),
@@ -323,6 +381,7 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   app.post('/api/push/unsubscribe', async (req) => {
     const auth = requireAuth(req);
+    requireOwnDevice(auth);
     const { endpoint } = z.object({ endpoint: z.string().max(1000) }).parse(req.body);
     push.unsubscribe(auth.user.id, endpoint);
     return { ok: true };

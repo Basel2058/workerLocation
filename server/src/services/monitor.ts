@@ -46,6 +46,16 @@ function diskFree(dir: string): { free: number; total: number } | null {
 
 const GB = 1024 ** 3;
 
+/** Adding up the photos reads all of them, so the owner's page, which refreshes by itself, gets a figure up to an hour old. */
+const photoBytes = new WeakMap<Ctx['db'], { bytes: number; until: number }>();
+function selfieBytes(db: Ctx['db']): number {
+  const known = photoBytes.get(db);
+  if (known && known.until > Date.now()) return known.bytes;
+  const { bytes } = db.prepare('SELECT coalesce(sum(bytes), 0) AS bytes FROM selfies').get() as { bytes: number };
+  photoBytes.set(db, { bytes, until: Date.now() + 3_600_000 });
+  return bytes;
+}
+
 export function getDevOverview(ctx: Ctx): DevOverview {
   const { db, config, metrics } = ctx;
   const q = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
@@ -123,12 +133,12 @@ export function getDevOverview(ctx: Ctx): DevOverview {
 
   const recentErrors = (
     db
-      .prepare("SELECT * FROM system_logs WHERE level = 'error' AND resolved_at IS NULL ORDER BY id DESC LIMIT 8")
+      .prepare("SELECT * FROM system_logs WHERE level = 'error' AND resolved_at IS NULL ORDER BY at DESC, id DESC LIMIT 8")
       .all() as SystemLogRow[]
   ).map(toSystemLog);
   const recentSecurity = (
     db
-      .prepare(`${EVENT_SELECT} WHERE ev.severity IN ('warn', 'high') ORDER BY ev.id DESC LIMIT 8`)
+      .prepare(`${EVENT_SELECT} WHERE ev.severity <> 'info' ORDER BY ev.at DESC, ev.id DESC LIMIT 8`)
       .all() as Parameters<typeof toSecurityEvent>[0][]
   ).map(toSecurityEvent);
 
@@ -143,7 +153,7 @@ export function getDevOverview(ctx: Ctx): DevOverview {
       startedAt: ctx.startedAt,
       uptimeSec: Math.round(process.uptime()),
       dbBytes,
-      selfieBytes: q('SELECT coalesce(sum(bytes), 0) AS n FROM selfies'),
+      selfieBytes: selfieBytes(db),
       diskFreeBytes: disk?.free ?? null,
       rssBytes: process.memoryUsage().rss,
       eventLoopP99Ms: loopMs,

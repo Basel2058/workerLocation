@@ -1,4 +1,5 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { stripInvisible } from '../../../shared/text';
 import { tr } from '../i18n';
 
 // OWASP-recommended scrypt parameters (N=2^15, r=8, p=3). Tests use a cheaper cost.
@@ -16,18 +17,26 @@ const maxmem = (N: number, r: number) => 256 * N * r;
 export async function hashPassword(password: string): Promise<string> {
   const { N, r, p } = COST;
   const salt = randomBytes(16);
-  const key = await scryptAsync(password, salt, KEY_LENGTH, { N, r, p, maxmem: maxmem(N, r) });
+  const key = await scryptAsync(stripInvisible(password), salt, KEY_LENGTH, { N, r, p, maxmem: maxmem(N, r) });
   return `scrypt$${N}$${r}$${p}$${salt.toString('base64')}$${key.toString('base64')}`;
 }
 
+/**
+ * Also accepts the right password with invisible characters or spaces around it: copying it from a chat message
+ * adds them, and nobody can see why it "does not work".
+ */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const [N, r, p] = parts.slice(1, 4).map(Number) as [number, number, number];
   const salt = Buffer.from(parts[4]!, 'base64');
   const expected = Buffer.from(parts[5]!, 'base64');
-  const key = await scryptAsync(password, salt, expected.length, { N, r, p, maxmem: maxmem(N, r) });
-  return timingSafeEqual(key, expected);
+  const visible = stripInvisible(password);
+  for (const text of new Set([password, visible, visible.trim()])) {
+    const key = await scryptAsync(text, salt, expected.length, { N, r, p, maxmem: maxmem(N, r) });
+    if (timingSafeEqual(key, expected)) return true;
+  }
+  return false;
 }
 
 /** A hash that never verifies, used to keep login timing constant for unknown usernames. */
@@ -44,7 +53,8 @@ const COMMON = new Set([
 ]);
 
 /** Returns a problem description, or null when the password is acceptable. */
-export function passwordProblem(password: string, username: string): string | null {
+export function passwordProblem(input: string, username: string): string | null {
+  const password = stripInvisible(input);
   if (password.length < 8) return tr('Use at least 8 characters.');
   if (password.length > 200) return tr('Use at most 200 characters.');
   if (COMMON.has(password.toLowerCase())) return tr('This password is too common.');

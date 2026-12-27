@@ -1,11 +1,11 @@
 import { flagInfo, type LiveCounts, type LiveResponse, type LiveRow, type LiveStatus, type TimeEntry } from '../../../shared/types';
-import type { DB } from '../db';
+import { changeCount, type DB } from '../db';
 import type { CompanyRow } from '../db/rows';
 import { addMinutes, dayRange, minutesBetween, nowIso, todayLocal } from '../lib/time';
 import { companySettings, listSites, toSite } from './companies';
 import { closeStaleEntries, ENTRY_SELECT, toTimeEntries, type EntryListRow } from './entries';
 import { latestPresenceByWorker, type PresenceWithPosition } from './presence';
-import { listShifts, shiftForEntry } from './shifts';
+import { earliestStart, listShifts, shiftForEntry } from './shifts';
 
 const STATUS_ORDER: Record<LiveStatus, number> = {
   late: 0,
@@ -15,6 +15,23 @@ const STATUS_ORDER: Record<LiveStatus, number> = {
   absent: 4,
   checked_out: 5,
 };
+
+const boards = new WeakMap<DB, Map<string, { board: LiveResponse; changes: number; until: number }>>();
+
+/**
+ * The board for a manager's screen. Every open screen asks three times a minute, so while nothing in the database has
+ * changed they share one answer, for up to a minute (lateness counts minutes). Any check-in or edit shows at once.
+ */
+export function getLiveBoard(db: DB, company: CompanyRow, siteId?: number): LiveResponse {
+  const kept = boards.get(db) ?? new Map<string, { board: LiveResponse; changes: number; until: number }>();
+  boards.set(db, kept);
+  const key = `${company.id}/${siteId ?? ''}`;
+  const last = kept.get(key);
+  if (last && last.until > Date.now() && last.changes === changeCount(db)) return last.board;
+  const board = getLive(db, company, { siteId });
+  kept.set(key, { board, changes: changeCount(db), until: Date.now() + 60_000 });
+  return board;
+}
 
 /** Today's attendance board: every scheduled shift plus anyone checked in without a shift. */
 export function getLive(db: DB, company: CompanyRow, opts: { siteId?: number; now?: string } = {}): LiveResponse {
@@ -27,15 +44,21 @@ export function getLive(db: DB, company: CompanyRow, opts: { siteId?: number; no
 
   const sites = listSites(db, company.id, true).map(toSite);
   const shifts = listShifts(db, company.id, day.start, day.end, { siteId: opts.siteId });
+  // Checked in today, still checked in, or belonging to a shift of today. Three lookups with an index each: joined by OR,
+  // the database would read all attendance there ever was, every time the board refreshes.
   const entryRows = db
     .prepare(
       `${ENTRY_SELECT}
-       WHERE e.company_id = ? AND e.status <> 'void'
-         AND ((e.clock_in_at >= ? AND e.clock_in_at < ?) OR e.status = 'open' OR e.shift_id IN (
-           SELECT id FROM shifts WHERE company_id = ? AND starts_at < ? AND ends_at > ?))
+       WHERE e.status <> 'void' AND e.id IN (
+         SELECT id FROM time_entries WHERE company_id = @company AND clock_in_at >= @start AND clock_in_at < @end
+         UNION
+         SELECT id FROM time_entries WHERE +company_id = @company AND status = 'open'
+         UNION
+         SELECT te.id FROM shifts sh CROSS JOIN time_entries te ON te.shift_id = sh.id
+         WHERE sh.company_id = @company AND sh.starts_at > @earliest AND sh.starts_at < @end AND sh.ends_at > @start)
        ORDER BY e.clock_in_at`,
     )
-    .all(company.id, day.start, day.end, company.id, day.end, day.start) as EntryListRow[];
+    .all({ company: company.id, start: day.start, end: day.end, earliest: earliestStart(day.start) }) as EntryListRow[];
   const entries = toTimeEntries(db, entryRows, settings.lateGraceMin).filter(
     (e) => !opts.siteId || e.siteId === opts.siteId || shifts.some((s) => s.id === e.shiftId),
   );

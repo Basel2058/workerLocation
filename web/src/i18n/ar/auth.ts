@@ -31,4 +31,8 @@ export const auth: Translation<typeof en> = {
     submit: 'حفظ ومتابعة',
     signOut: 'تسجيل الخروج',
   },
+  unreachable: {
+    title: 'لا يوجد اتصال',
+    subtitle: 'يرجى التحقق من الإنترنت. سيفتح التطبيق تلقائيًا فور عودة الاتصال بالخادم.',
+  },
 };
